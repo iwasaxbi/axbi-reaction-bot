@@ -1,9 +1,14 @@
+import asyncio
 import html
 import logging
-from typing import Any
+from typing import Any, Coroutine, Optional
 
-from aiogram.exceptions import TelegramBadRequest
+from aiogram import Bot
+from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
 from aiogram.types import (
+    BotCommand,
+    BotCommandScopeChat,
+    BotCommandScopeDefault,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
     InputMediaPhoto,
@@ -13,6 +18,18 @@ from aiogram.types import (
 import config
 
 logger = logging.getLogger(__name__)
+
+# Strong-reference registry so GC never drops fire-and-forget tasks
+background_tasks: set[asyncio.Task] = set()
+
+
+def spawn_bg_task(coro: Coroutine) -> asyncio.Task:
+    """Create a background task with a strong reference until completion."""
+    task = asyncio.create_task(coro)
+    background_tasks.add(task)
+    task.add_done_callback(background_tasks.discard)
+    return task
+
 
 _SMALL_CAPS_MAP = str.maketrans(
     "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ",
@@ -30,19 +47,27 @@ def esc(text: Any) -> str:
     return html.escape(str(text or ""))
 
 
+# =============================================================================
+# NATIVE COLORED INLINE BUTTON BUILDER
+# =============================================================================
+
+
 def make_btn(
     text: str,
-    callback_data: str | None = None,
-    url: str | None = None,
-    style: str | None = None,
+    callback_data: Optional[str] = None,
+    url: Optional[str] = None,
+    style: Optional[str] = None,
 ) -> InlineKeyboardButton:
-    """Build an InlineKeyboardButton with optional Bot API style ('primary' | 'danger')."""
+    """
+    Telegram Bot API native colored button builder.
+    style: "primary" (Blue) | "danger" (Red) | None (Default/Neutral)
+    """
     kwargs: dict[str, Any] = {"text": text}
     if callback_data is not None:
         kwargs["callback_data"] = callback_data
     if url is not None:
         kwargs["url"] = url
-    if style:
+    if style in ("primary", "success", "danger"):
         kwargs["style"] = style
 
     try:
@@ -52,21 +77,36 @@ def make_btn(
         return InlineKeyboardButton(**kwargs)
 
 
-async def safe_edit_media(
-    message: Message,
-    photo: str,
-    caption: str,
-    reply_markup: InlineKeyboardMarkup | None = None,
-) -> Message | None:
-    """Zero-flicker in-place transition using edit_message_media."""
-    media = InputMediaPhoto(media=photo, caption=caption, parse_mode="HTML")
+# =============================================================================
+# SAFE MESSAGE WRAPPERS (ZERO-FLICKER + AUTO TEXT FALLBACK)
+# =============================================================================
+
+
+async def safe_delete_message(
+    bot: Bot,
+    chat_id: int,
+    message_id: Optional[int],
+) -> bool:
+    if not message_id:
+        return False
     try:
-        return await message.edit_media(media=media, reply_markup=reply_markup)
-    except TelegramBadRequest as e:
-        err = str(e).lower()
-        if "message is not modified" in err:
-            return message
-        # Fallback if the original message had no media
+        await bot.delete_message(chat_id=chat_id, message_id=message_id)
+        return True
+    except (TelegramBadRequest, TelegramForbiddenError):
+        return False
+    except Exception as e:
+        logger.warning("Unexpected delete error (%s/%s): %s", chat_id, message_id, e)
+        return False
+
+
+async def safe_send_photo_or_text(
+    message: Message,
+    photo: Optional[str],
+    caption: str,
+    reply_markup: Optional[InlineKeyboardMarkup] = None,
+) -> Optional[Message]:
+    """Send photo first; if photo URL/file_id fails, fall back to HTML text immediately."""
+    if photo:
         try:
             return await message.answer_photo(
                 photo=photo,
@@ -74,12 +114,97 @@ async def safe_edit_media(
                 parse_mode="HTML",
                 reply_markup=reply_markup,
             )
-        except Exception as send_err:
-            logger.debug("Fallback answer_photo failed: %s", send_err)
-            return None
+        except Exception as photo_err:
+            logger.warning("send_photo failed (%s), falling back to text.", photo_err)
+
+    try:
+        return await message.answer(
+            text=caption,
+            parse_mode="HTML",
+            reply_markup=reply_markup,
+            disable_web_page_preview=True,
+        )
     except Exception as e:
-        logger.debug("safe_edit_media failed: %s", e)
+        logger.error("Fallback text send failed: %s", e)
         return None
+
+
+async def safe_edit_text(
+    message: Message,
+    text: str,
+    reply_markup: Optional[InlineKeyboardMarkup] = None,
+) -> Optional[Message]:
+    try:
+        return await message.edit_text(
+            text=text,
+            parse_mode="HTML",
+            reply_markup=reply_markup,
+            disable_web_page_preview=True,
+        )
+    except TelegramBadRequest as e:
+        if "not modified" in str(e).lower():
+            return message
+        return None
+    except TelegramForbiddenError:
+        return None
+    except Exception as e:
+        logger.warning("Unexpected edit_text error: %s", e)
+        return None
+
+
+async def safe_edit_caption(
+    message: Message,
+    caption: str,
+    reply_markup: Optional[InlineKeyboardMarkup] = None,
+) -> Optional[Message]:
+    """Fastest zero-flicker in-place edit when the banner photo stays the same."""
+    try:
+        return await message.edit_caption(
+            caption=caption,
+            parse_mode="HTML",
+            reply_markup=reply_markup,
+        )
+    except TelegramBadRequest as e:
+        if "not modified" in str(e).lower():
+            return message
+        return None
+    except TelegramForbiddenError:
+        return None
+    except Exception as e:
+        logger.warning("Unexpected edit_caption error: %s", e)
+        return None
+
+
+async def safe_edit_media(
+    message: Message,
+    photo: str,
+    caption: str,
+    reply_markup: Optional[InlineKeyboardMarkup] = None,
+) -> Optional[Message]:
+    """Zero-flicker in-place photo swap; cleanly falls back to edit_text if needed."""
+    if message.photo and photo:
+        media = InputMediaPhoto(media=photo, caption=caption, parse_mode="HTML")
+        try:
+            return await message.edit_media(media=media, reply_markup=reply_markup)
+        except TelegramBadRequest as e:
+            if "not modified" in str(e).lower():
+                return message
+            logger.warning("edit_media failed (%s), trying edit_caption.", e)
+            edited = await safe_edit_caption(message, caption, reply_markup)
+            if edited is not None:
+                return edited
+        except TelegramForbiddenError:
+            return None
+        except Exception as e:
+            logger.warning("Unexpected edit_media error: %s", e)
+    else:
+        # Original message was text-only (e.g. fallback mode) — edit in place cleanly
+        edited = await safe_edit_text(message, caption, reply_markup)
+        if edited is not None:
+            return edited
+
+    # Final fallback: send fresh message so user is never stuck
+    return await safe_send_photo_or_text(message, photo, caption, reply_markup)
 
 
 # =============================================================================
@@ -93,9 +218,9 @@ def start_caption(first_name: str, bot_name: str, is_clone: bool = False) -> str
         f"✦ <b>» ʜᴇʏ!!, {esc(first_name)} ✨</b>\n\n"
         f"<blockquote>"
         f"⚡ <b>{esc(sc(bot_name))}</b> — {tag}\n"
-        f"• ɪɴꜱᴛᴀɴᴛ ᴀᴜᴛᴏ-ʀᴇᴀᴄᴛɪᴏɴꜱ ɪɴ <b>ᴄʜᴀɴɴᴇʟꜱ</b>, <b>ɢʀᴏᴜᴘꜱ</b> &amp; <b>ᴘᴍꜱ</b>\n"
-        f"• ɴᴀᴛᴜʀᴀʟ ʀᴀɴᴅᴏᴍ ᴅᴇʟᴀʏ (5–45ꜱ) ᴏɴ ᴄʜᴀɴɴᴇʟ ᴘᴏꜱᴛꜱ\n"
-        f"• ᴄʟᴏɴᴇ ʏᴏᴜʀ ᴏᴡɴ ʙᴏᴛ ɪɴ ꜱᴇᴄᴏɴᴅꜱ ᴡɪᴛʜ /clone"
+        f"▸ ɪɴꜱᴛᴀɴᴛ ᴀᴜᴛᴏ-ʀᴇᴀᴄᴛɪᴏɴꜱ ɪɴ <b>ᴄʜᴀɴɴᴇʟꜱ</b>, <b>ɢʀᴏᴜᴘꜱ</b> &amp; <b>ᴘᴍꜱ</b>\n"
+        f"▸ ɴᴀᴛᴜʀᴀʟ ʀᴀɴᴅᴏᴍ ᴅᴇʟᴀʏ (5–45ꜱ) ᴏɴ ᴄʜᴀɴɴᴇʟ ᴘᴏꜱᴛꜱ\n"
+        f"▸ ᴄʟᴏɴᴇ ʏᴏᴜʀ ᴏᴡɴ ʙᴏᴛ ɪɴ ꜱᴇᴄᴏɴᴅꜱ ᴡɪᴛʜ <code>/clone</code>"
         f"</blockquote>"
     )
 
@@ -105,13 +230,13 @@ def help_caption() -> str:
         f"✦ <b>» ʜᴇʟᴘ &amp; ᴄᴏᴍᴍᴀɴᴅꜱ ⚡</b>\n\n"
         f"<blockquote>"
         f"<b>1. ᴀᴜᴛᴏ-ʀᴇᴀᴄᴛɪᴏɴꜱ:</b>\n"
-        f"• ᴀᴅᴅ ᴍᴇ ᴛᴏ ʏᴏᴜʀ ᴄʜᴀɴɴᴇʟ ᴏʀ ɢʀᴏᴜᴘ ᴀꜱ ᴀᴅᴍɪɴ.\n"
-        f"• ɪ ᴡɪʟʟ ᴀᴜᴛᴏᴍᴀᴛɪᴄᴀʟʟʏ ʀᴇᴀᴄᴛ ᴛᴏ ᴇᴠᴇʀʏ ɴᴇᴡ ᴘᴏꜱᴛ.\n\n"
+        f"▸ ᴀᴅᴅ ᴍᴇ ᴛᴏ ʏᴏᴜʀ ᴄʜᴀɴɴᴇʟ ᴏʀ ɢʀᴏᴜᴘ ᴀꜱ ᴀᴅᴍɪɴ.\n"
+        f"▸ ɪ ᴡɪʟʟ ᴀᴜᴛᴏᴍᴀᴛɪᴄᴀʟʟʏ ʀᴇᴀᴄᴛ ᴛᴏ ᴇᴠᴇʀʏ ɴᴇᴡ ᴘᴏꜱᴛ.\n\n"
         f"<b>2. ᴍᴜʟᴛɪ-ʙᴏᴛ ᴄʟᴏɴɪɴɢ:</b>\n"
-        f"• <code>/clone &lt;token&gt;</code> — ᴅᴇᴘʟᴏʏ ʏᴏᴜʀ ᴏᴡɴ ʙᴏᴛ\n"
-        f"• <code>/mybots</code> — ᴍᴀɴᴀɢᴇ ʏᴏᴜʀ ᴄʟᴏɴᴇᴅ ʙᴏᴛꜱ\n"
-        f"• <code>/pausebot</code> — ᴘᴀᴜꜱᴇ / ʀᴇꜱᴜᴍᴇ ᴀ ᴄʟᴏɴᴇ\n"
-        f"• <code>/removebot</code> — ꜱᴛᴏᴘ &amp; ᴅᴇʟᴇᴛᴇ ᴀ ᴄʟᴏɴᴇ"
+        f"▸ <code>/clone &lt;token&gt;</code> — ᴅᴇᴘʟᴏʏ ʏᴏᴜʀ ᴏᴡɴ ʙᴏᴛ\n"
+        f"▸ <code>/mybots</code> — ᴍᴀɴᴀɢᴇ ʏᴏᴜʀ ᴄʟᴏɴᴇᴅ ʙᴏᴛꜱ\n"
+        f"▸ <code>/pausebot</code> — ᴘᴀᴜꜱᴇ / ʀᴇꜱᴜᴍᴇ ᴀ ᴄʟᴏɴᴇ\n"
+        f"▸ <code>/removebot</code> — ꜱᴛᴏᴘ &amp; ᴅᴇʟᴇᴛᴇ ᴀ ᴄʟᴏɴᴇ"
         f"</blockquote>"
     )
 
@@ -120,10 +245,10 @@ def about_caption(bot_name: str) -> str:
     return (
         f"✦ <b>» ᴀʙᴏᴜᴛ {esc(sc(bot_name))} 🕊</b>\n\n"
         f"<blockquote>"
-        f"• <b>ꜰʀᴀᴍᴇᴡᴏʀᴋ:</b> ᴀɪᴏɢʀᴀᴍ 3.x (ᴀꜱʏɴᴄ)\n"
-        f"• <b>ᴅᴀᴛᴀʙᴀꜱᴇ:</b> ᴍᴏɴɢᴏᴅʙ + ʀᴀᴍ ᴄᴀᴄʜᴇ\n"
-        f"• <b>ᴇᴍᴏᴊɪ ᴘᴏᴏʟ:</b> {' '.join(config.DEFAULT_EMOJIS[:8])}\n"
-        f"• <b>ꜱᴛᴀᴛᴜꜱ:</b> 24/7 ᴏɴʟɪɴᴇ"
+        f"▸ <b>ꜰʀᴀᴍᴇᴡᴏʀᴋ:</b> ᴀɪᴏɢʀᴀᴍ 3.x (ᴀꜱʏɴᴄ)\n"
+        f"▸ <b>ᴅᴀᴛᴀʙᴀꜱᴇ:</b> ᴍᴏɴɢᴏᴅʙ + ʀᴀᴍ ᴄᴀᴄʜᴇ\n"
+        f"▸ <b>ᴇᴍᴏᴊɪ ᴘᴏᴏʟ:</b> {' '.join(config.DEFAULT_EMOJIS[:8])}\n"
+        f"▸ <b>ꜱᴛᴀᴛᴜꜱ:</b> 24/7 ᴏɴʟɪɴᴇ"
         f"</blockquote>"
     )
 
@@ -139,11 +264,11 @@ def settings_caption(stats: dict[str, int], photo_counts: dict[str, int]) -> str
     return (
         f"✦ <b>» ᴀᴅᴍɪɴ ꜱᴇᴛᴛɪɴɢꜱ ᴘᴀɴᴇʟ ⚙️</b>\n\n"
         f"<blockquote>"
-        f"• <b>ᴜꜱᴇʀꜱ:</b> <code>{stats.get('users', 0)}</code>\n"
-        f"• <b>ᴄʜᴀᴛꜱ:</b> <code>{stats.get('chats', 0)}</code>\n"
-        f"• <b>ᴄʟᴏɴᴇꜱ:</b> <code>{stats.get('active_clones', 0)}/{stats.get('total_clones', 0)}</code> ᴀᴄᴛɪᴠᴇ\n"
-        f"• <b>ꜰꜱᴜʙ ᴄʜᴀɴɴᴇʟꜱ:</b> <code>{stats.get('fsub_channels', 0)}</code>\n"
-        f"• <b>ᴘʜᴏᴛᴏꜱ:</b> ꜱᴛᴀʀᴛ: <code>{photo_counts.get('START', 0)}</code> | "
+        f"▸ <b>ᴜꜱᴇʀꜱ:</b> <code>{stats.get('users', 0)}</code>\n"
+        f"▸ <b>ᴄʜᴀᴛꜱ:</b> <code>{stats.get('chats', 0)}</code>\n"
+        f"▸ <b>ᴄʟᴏɴᴇꜱ:</b> <code>{stats.get('active_clones', 0)}/{stats.get('total_clones', 0)}</code> ᴀᴄᴛɪᴠᴇ\n"
+        f"▸ <b>ꜰꜱᴜʙ ᴄʜᴀɴɴᴇʟꜱ:</b> <code>{stats.get('fsub_channels', 0)}</code>\n"
+        f"▸ <b>ᴘʜᴏᴛᴏꜱ:</b> ꜱᴛᴀʀᴛ: <code>{photo_counts.get('START', 0)}</code> | "
         f"ꜰꜱᴜʙ: <code>{photo_counts.get('FSUB', 0)}</code> | "
         f"ꜱᴇᴛᴛɪɴɢꜱ: <code>{photo_counts.get('SETTINGS', 0)}</code>"
         f"</blockquote>"
@@ -154,16 +279,16 @@ def photo_pool_caption(photo_counts: dict[str, int]) -> str:
     return (
         f"✦ <b>» ʀᴀɴᴅᴏᴍ ᴘʜᴏᴛᴏꜱ ᴘᴏᴏʟ 🖼</b>\n\n"
         f"<blockquote>"
-        f"• <b>START:</b> <code>{photo_counts.get('START', 0)}</code>\n"
-        f"• <b>FSUB:</b> <code>{photo_counts.get('FSUB', 0)}</code>\n"
-        f"• <b>SETTINGS:</b> <code>{photo_counts.get('SETTINGS', 0)}</code>\n\n"
+        f"▸ <b>START:</b> <code>{photo_counts.get('START', 0)}</code>\n"
+        f"▸ <b>FSUB:</b> <code>{photo_counts.get('FSUB', 0)}</code>\n"
+        f"▸ <b>SETTINGS:</b> <code>{photo_counts.get('SETTINGS', 0)}</code>\n\n"
         f"ꜱᴇʟᴇᴄᴛ ᴀ ᴄᴀᴛᴇɢᴏʀʏ ᴛᴏ ʙᴀᴛᴄʜ-ᴜᴘʟᴏᴀᴅ ᴏʀ ᴄʟᴇᴀʀ."
         f"</blockquote>"
     )
 
 
 # =============================================================================
-# KEYBOARDS (STRICT COLOR & GRID RULES)
+# KEYBOARDS (STRICT BLUE & RED THEME + 2-COL FSUB)
 # =============================================================================
 
 
@@ -274,3 +399,39 @@ def photo_pool_keyboard() -> InlineKeyboardMarkup:
             ],
         ]
     )
+
+
+# =============================================================================
+# TELEGRAM MENU COMMANDS SYNC (USER + ADMIN SCOPES)
+# =============================================================================
+
+USER_BOT_COMMANDS = [
+    BotCommand(command="start", description="check i am alive or dead!"),
+    BotCommand(command="clone", description="clone your own bot (Max 5)"),
+    BotCommand(command="mybots", description="see your all clone bots"),
+    BotCommand(command="pausebot", description="to pause your clone bot"),
+    BotCommand(command="removebot", description="delete your cloned bot"),
+]
+
+ADMIN_BOT_COMMANDS = [
+    *USER_BOT_COMMANDS,
+    BotCommand(command="stats", description="view bot statistics"),
+    BotCommand(command="broadcast", description="reply to broadcast to all users"),
+]
+
+
+async def sync_bot_commands(bot: Bot) -> None:
+    """Force-refresh default user commands and admin-specific commands."""
+    try:
+        await bot.delete_my_commands(scope=BotCommandScopeDefault())
+        await bot.set_my_commands(USER_BOT_COMMANDS, scope=BotCommandScopeDefault())
+    except Exception as e:
+        logger.warning("Failed to sync default commands: %s", e)
+
+    for admin_id in config.ADMIN_IDS:
+        scope = BotCommandScopeChat(chat_id=admin_id)
+        try:
+            await bot.delete_my_commands(scope=scope)
+            await bot.set_my_commands(ADMIN_BOT_COMMANDS, scope=scope)
+        except Exception as e:
+            logger.debug("Failed to sync admin commands for %s: %s", admin_id, e)

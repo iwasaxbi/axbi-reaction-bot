@@ -3,6 +3,7 @@ import logging
 from aiogram import Bot, F, Router
 from aiogram.enums import ChatType
 from aiogram.filters import CommandStart
+from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 
 import config
@@ -13,7 +14,11 @@ from ui_helper import (
     about_caption,
     back_keyboard,
     help_caption,
+    safe_delete_message,
+    safe_edit_caption,
     safe_edit_media,
+    safe_edit_text,
+    safe_send_photo_or_text,
     start_caption,
     start_keyboard,
 )
@@ -22,15 +27,51 @@ logger = logging.getLogger(__name__)
 router = Router(name="start")
 
 
-@router.message(CommandStart(), F.chat.type == ChatType.PRIVATE)
-async def cmd_start(message: Message, bot: Bot) -> None:
-    if not message.from_user:
+def _should_rotate_media(category: str = "START") -> bool:
+    """Use edit_message_media when pool has 2+ photos; otherwise fastest edit_caption."""
+    return db.get_photo_counts().get(category, 0) > 1
+
+
+async def _render_menu_in_place(
+    message: Message,
+    caption: str,
+    reply_markup,
+    category: str = "START",
+) -> None:
+    """Zero-flicker in-place transition with automatic text fallback."""
+    photo = db.get_random_photo(category)
+
+    if message.photo:
+        if _should_rotate_media(category):
+            await safe_edit_media(message, photo, caption, reply_markup)
+            return
+
+        edited = await safe_edit_caption(message, caption, reply_markup)
+        if edited is None:
+            await safe_edit_media(message, photo, caption, reply_markup)
         return
 
+    # If the current message is text-only (fallback mode), edit text cleanly
+    edited = await safe_edit_text(message, caption, reply_markup)
+    if edited is None:
+        await safe_send_photo_or_text(message, photo, caption, reply_markup)
+
+
+# =============================================================================
+# /start & HOME / HELP / ABOUT / CLOSE NAVIGATION
+# =============================================================================
+
+
+@router.message(CommandStart(), F.chat.type == ChatType.PRIVATE)
+async def cmd_start(message: Message, state: FSMContext, bot: Bot) -> None:
     user = message.from_user
+    if not user or user.is_bot:
+        return
+
+    await state.clear()
     is_clone = clone_manager.is_clone(bot.id)
 
-    # Track main bot users in background (non-blocking)
+    # Non-blocking background DB sync for main bot users
     if not is_clone:
         db.ensure_user(
             user_id=user.id,
@@ -38,7 +79,7 @@ async def cmd_start(message: Message, bot: Bot) -> None:
             username=user.username or "",
         )
 
-    # Parallel FSub check (~200ms) for main bot non-admins
+    # Parallel FSub gate (~200ms) for main bot non-admins
     missing = await get_missing_fsub(bot, user.id)
     if missing:
         await send_fsub_prompt(message, missing)
@@ -47,23 +88,26 @@ async def cmd_start(message: Message, bot: Bot) -> None:
     try:
         me = await bot.get_me()
         photo = db.get_random_photo("START")
-        await message.answer_photo(
+        caption = start_caption(user.first_name or "User", me.first_name, is_clone=is_clone)
+        kb = start_keyboard(
+            bot_username=me.username or "",
+            is_admin_user=config.is_admin(user.id),
+            is_clone=is_clone,
+        )
+        await safe_send_photo_or_text(
+            message=message,
             photo=photo,
-            caption=start_caption(user.first_name or "User", me.first_name, is_clone=is_clone),
-            parse_mode="HTML",
-            reply_markup=start_keyboard(
-                bot_username=me.username or "",
-                is_admin_user=config.is_admin(user.id),
-                is_clone=is_clone,
-            ),
+            caption=caption,
+            reply_markup=kb,
         )
     except Exception as e:
-        logger.debug("cmd_start send failed: %s", e)
+        logger.error("cmd_start send failed: %s", e)
 
 
 @router.callback_query(F.data == "nav:home")
-async def cb_nav_home(callback: CallbackQuery, bot: Bot) -> None:
+async def cb_nav_home(callback: CallbackQuery, state: FSMContext, bot: Bot) -> None:
     await callback.answer()  # 0ms instant ack
+    await state.clear()
     if not callback.from_user or not callback.message:
         return
 
@@ -72,62 +116,56 @@ async def cb_nav_home(callback: CallbackQuery, bot: Bot) -> None:
 
     try:
         me = await bot.get_me()
-        photo = db.get_random_photo("START")
-        await safe_edit_media(
-            message=callback.message,
-            photo=photo,
-            caption=start_caption(user.first_name or "User", me.first_name, is_clone=is_clone),
-            reply_markup=start_keyboard(
-                bot_username=me.username or "",
-                is_admin_user=config.is_admin(user.id),
-                is_clone=is_clone,
-            ),
+        caption = start_caption(user.first_name or "User", me.first_name, is_clone=is_clone)
+        kb = start_keyboard(
+            bot_username=me.username or "",
+            is_admin_user=config.is_admin(user.id),
+            is_clone=is_clone,
         )
+        await _render_menu_in_place(callback.message, caption, kb, category="START")
     except Exception as e:
-        logger.debug("cb_nav_home failed: %s", e)
+        logger.error("cb_nav_home failed: %s", e)
 
 
 @router.callback_query(F.data == "nav:help")
-async def cb_nav_help(callback: CallbackQuery) -> None:
+async def cb_nav_help(callback: CallbackQuery, state: FSMContext) -> None:
     await callback.answer()  # 0ms instant ack
+    await state.clear()
     if not callback.message:
         return
 
-    photo = db.get_random_photo("START")
-    await safe_edit_media(
-        message=callback.message,
-        photo=photo,
-        caption=help_caption(),
-        reply_markup=back_keyboard("nav:home"),
+    await _render_menu_in_place(
+        callback.message,
+        help_caption(),
+        back_keyboard("nav:home"),
+        category="START",
     )
 
 
 @router.callback_query(F.data == "nav:about")
-async def cb_nav_about(callback: CallbackQuery, bot: Bot) -> None:
+async def cb_nav_about(callback: CallbackQuery, state: FSMContext, bot: Bot) -> None:
     await callback.answer()  # 0ms instant ack
+    await state.clear()
     if not callback.message:
         return
 
     try:
         me = await bot.get_me()
-        photo = db.get_random_photo("START")
-        await safe_edit_media(
-            message=callback.message,
-            photo=photo,
-            caption=about_caption(me.first_name),
-            reply_markup=back_keyboard("nav:home"),
+        await _render_menu_in_place(
+            callback.message,
+            about_caption(me.first_name),
+            back_keyboard("nav:home"),
+            category="START",
         )
     except Exception as e:
-        logger.debug("cb_nav_about failed: %s", e)
+        logger.error("cb_nav_about failed: %s", e)
 
 
 @router.callback_query(F.data == "nav:close")
-async def cb_nav_close(callback: CallbackQuery) -> None:
+async def cb_nav_close(callback: CallbackQuery, state: FSMContext, bot: Bot) -> None:
     await callback.answer()  # 0ms instant ack
+    await state.clear()
     if not callback.message:
         return
 
-    try:
-        await callback.message.delete()
-    except Exception:
-        pass
+    await safe_delete_message(bot, callback.message.chat.id, callback.message.message_id)
