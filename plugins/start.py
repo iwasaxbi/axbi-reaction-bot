@@ -12,6 +12,7 @@ from database import db
 from plugins.fsub import get_missing_fsub, send_fsub_prompt
 from ui_helper import (
     about_caption,
+    about_keyboard,
     back_keyboard,
     help_caption,
     safe_delete_message,
@@ -27,22 +28,21 @@ logger = logging.getLogger(__name__)
 router = Router(name="start")
 
 
-def _should_rotate_media(category: str = "START") -> bool:
-    """Use edit_message_media when pool has 2+ photos; otherwise fastest edit_caption."""
-    return db.get_photo_counts().get(category, 0) > 1
+def _should_rotate_media() -> bool:
+    """Use edit_message_media when global pool has 2+ photos; otherwise fastest edit_caption."""
+    return db.get_photo_count() > 1
 
 
 async def _render_menu_in_place(
     message: Message,
     caption: str,
     reply_markup,
-    category: str = "START",
 ) -> None:
     """Zero-flicker in-place transition with automatic text fallback."""
-    photo = db.get_random_photo(category)
+    photo = db.get_random_photo()
 
     if message.photo:
-        if _should_rotate_media(category):
+        if _should_rotate_media():
             await safe_edit_media(message, photo, caption, reply_markup)
             return
 
@@ -51,7 +51,6 @@ async def _render_menu_in_place(
             await safe_edit_media(message, photo, caption, reply_markup)
         return
 
-    # If the current message is text-only (fallback mode), edit text cleanly
     edited = await safe_edit_text(message, caption, reply_markup)
     if edited is None:
         await safe_send_photo_or_text(message, photo, caption, reply_markup)
@@ -87,7 +86,7 @@ async def cmd_start(message: Message, state: FSMContext, bot: Bot) -> None:
 
     try:
         me = await bot.get_me()
-        photo = db.get_random_photo("START")
+        photo = db.get_random_photo()
         caption = start_caption(user.first_name or "User", me.first_name, is_clone=is_clone)
         kb = start_keyboard(
             bot_username=me.username or "",
@@ -122,7 +121,7 @@ async def cb_nav_home(callback: CallbackQuery, state: FSMContext, bot: Bot) -> N
             is_admin_user=config.is_admin(user.id),
             is_clone=is_clone,
         )
-        await _render_menu_in_place(callback.message, caption, kb, category="START")
+        await _render_menu_in_place(callback.message, caption, kb)
     except Exception as e:
         logger.error("cb_nav_home failed: %s", e)
 
@@ -138,7 +137,6 @@ async def cb_nav_help(callback: CallbackQuery, state: FSMContext) -> None:
         callback.message,
         help_caption(),
         back_keyboard("nav:home"),
-        category="START",
     )
 
 
@@ -153,9 +151,8 @@ async def cb_nav_about(callback: CallbackQuery, state: FSMContext, bot: Bot) -> 
         me = await bot.get_me()
         await _render_menu_in_place(
             callback.message,
-            about_caption(me.first_name),
-            back_keyboard("nav:home"),
-            category="START",
+            about_caption(me.first_name, db.get_reaction_emojis()),
+            about_keyboard(),
         )
     except Exception as e:
         logger.error("cb_nav_about failed: %s", e)

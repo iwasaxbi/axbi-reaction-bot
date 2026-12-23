@@ -6,12 +6,12 @@ from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from aiogram.fsm.storage.memory import MemoryStorage
-from aiogram.types import BotCommand
 
 import config
 from clone_manager import clone_manager
 from database import db
 from plugins import admin, clone, fsub, reactions, start
+from ui_helper import sync_bot_commands
 
 logging.basicConfig(
     level=logging.INFO,
@@ -55,7 +55,7 @@ async def main() -> None:
     # 1. Start keep-alive server first so Render detects the open port immediately
     web_runner = await start_web_server()
 
-    # 2. Connect to MongoDB & warm RAM cache (0ms photo/FSub reads)
+    # 2. Connect to MongoDB & warm RAM cache (0ms photo/reactions/FSub reads)
     await db.connect()
     await db.warm_cache()
 
@@ -77,23 +77,25 @@ async def main() -> None:
         me = await bot.get_me()
         logger.info("Main Bot online: @%s (ID: %d)", me.username, me.id)
 
-        # Auto-register Telegram Menu commands on startup
-        try:
-            await bot.set_my_commands([
-                BotCommand(command="start", description="check i am alive or dead!"),
-                BotCommand(command="clone", description="clone your own bot (Max 5)"),
-                BotCommand(command="mybots", description="see your all clone bots"),
-                BotCommand(command="pausebot", description="to pause your clone bot"),
-                BotCommand(command="removebot", description="delete your cloned bot"),
-            ])
-        except Exception as e:
-            logger.debug("set_my_commands failed: %s", e)
+        # Auto-sync User & Admin Menu commands on startup
+        await sync_bot_commands(bot)
 
         # 4. Bind CloneManager & auto-restore active clones from MongoDB
         clone_manager.setup(main_bot_id=me.id, clone_dp=dp)
         await clone_manager.restore_all_clones()
 
-        # 5. Start Main Bot polling
+        # 5. Startup Alive DM to Owner
+        if config.OWNER_ID:
+            try:
+                await bot.send_message(
+                    chat_id=config.OWNER_ID,
+                    text="<b>›› ʜᴇʏ sᴇɴᴘᴀɪ!!\nɪ'ᴍ ᴀʟɪᴠᴇ ɴᴏᴡ 🍃...</b>",
+                    parse_mode="HTML",
+                )
+            except Exception as e:
+                logger.warning("Startup alive DM failed: %s", e)
+
+        # 6. Start Main Bot polling
         await bot.delete_webhook(drop_pending_updates=True)
         await dp.start_polling(bot, allowed_updates=MAIN_ALLOWED_UPDATES)
     finally:

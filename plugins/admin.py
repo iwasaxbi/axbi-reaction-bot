@@ -11,13 +11,17 @@ from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMar
 
 import config
 from clone_manager import clone_manager
-from database import VALID_PHOTO_CATEGORIES, db
+from database import ALL_AVAILABLE_EMOJIS, db
+from plugins.fsub import is_bot_admin
 from ui_helper import (
     esc,
     make_btn,
     photo_pool_caption,
     photo_pool_keyboard,
+    reaction_picker_caption,
+    reaction_picker_keyboard,
     safe_edit_media,
+    safe_send_photo_or_text,
     settings_caption,
     settings_keyboard,
 )
@@ -65,19 +69,19 @@ def _fsub_manage_view() -> tuple[str, InlineKeyboardMarkup]:
 
     rows.append([
         make_btn("+ ᴀᴅᴅ ᴄʜᴀɴɴᴇʟ", callback_data="admin:fsub_add", style="primary"),
-        make_btn("« ʙᴀᴄᴋ", callback_data="admin:settings", style="primary"),
+        make_btn("◁ ʙᴀᴄᴋ", callback_data="admin:settings", style="primary"),
     ])
     return caption, InlineKeyboardMarkup(inline_keyboard=rows)
 
 
-def _batch_upload_kb(category: str, count: int) -> InlineKeyboardMarkup:
+def _batch_upload_kb(count: int) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         inline_keyboard=[
             [
                 make_btn(
-                    f"✅ ᴅᴏɴᴇ ({count} ꜱᴀᴠᴇᴅ)",
-                    callback_data=f"admin:photo_done:{category}",
-                    style="primary",
+                    f"✅ ᴅᴏɴᴇ ({count} ǫᴜᴇᴜᴇᴅ)",
+                    callback_data="admin:photo_done",
+                    style="success",
                 ),
                 make_btn("✕ ᴄᴀɴᴄᴇʟ", callback_data="admin:photo_cancel", style="danger"),
             ]
@@ -98,17 +102,18 @@ async def cmd_stats(message: Message, bot: Bot) -> None:
         return
 
     stats = await db.get_stats()
-    photos = db.get_photo_counts()
+    photo_count = db.get_photo_count()
+    active_emojis = db.get_reaction_emojis()
     text = (
         f"✦ <b>» ʙᴏᴛ ꜱᴛᴀᴛɪꜱᴛɪᴄꜱ 📊</b>\n\n"
         f"<blockquote>"
-        f"• <b>ᴛᴏᴛᴀʟ ᴜꜱᴇʀꜱ:</b> <code>{stats['users']}</code>\n"
-        f"• <b>ᴛᴏᴛᴀʟ ᴄʜᴀᴛꜱ/ᴄʜᴀɴɴᴇʟꜱ:</b> <code>{stats['chats']}</code>\n"
-        f"• <b>ᴀᴄᴛɪᴠᴇ ᴄʟᴏɴᴇꜱ:</b> <code>{stats['active_clones']}/{stats['total_clones']}</code> "
+        f"❍ <b>ᴛᴏᴛᴀʟ ᴜꜱᴇʀꜱ:</b> <code>{stats['users']}</code>\n"
+        f"❍ <b>ᴛᴏᴛᴀʟ ᴄʜᴀᴛꜱ/ᴄʜᴀɴɴᴇʟꜱ:</b> <code>{stats['chats']}</code>\n"
+        f"❍ <b>ᴀᴄᴛɪᴠᴇ ᴄʟᴏɴᴇꜱ:</b> <code>{stats['active_clones']}/{stats['total_clones']}</code> "
         f"(<code>{clone_manager.active_count()}</code> ʀᴜɴɴɪɴɢ)\n"
-        f"• <b>ꜰꜱᴜʙ ᴄʜᴀɴɴᴇʟꜱ:</b> <code>{stats['fsub_channels']}</code>\n"
-        f"• <b>ᴘʜᴏᴛᴏ ᴘᴏᴏʟ:</b> START: <code>{photos['START']}</code> | "
-        f"FSUB: <code>{photos['FSUB']}</code> | SETTINGS: <code>{photos['SETTINGS']}</code>"
+        f"❍ <b>ꜰꜱᴜʙ ᴄʜᴀɴɴᴇʟꜱ:</b> <code>{stats['fsub_channels']}</code>\n"
+        f"❍ <b>ɢʟᴏʙᴀʟ ᴘʜᴏᴛᴏꜱ:</b> <code>{photo_count}</code>\n"
+        f"❍ <b>ʀᴇᴀᴄᴛɪᴏɴꜱ ({len(active_emojis)}):</b> {' '.join(active_emojis)}"
         f"</blockquote>"
     )
     await message.answer(text, parse_mode="HTML")
@@ -168,16 +173,15 @@ async def cmd_broadcast(message: Message, bot: Bot) -> None:
         except Exception:
             failed += 1
 
-        # Gentle throttle to avoid FloodWait
         await asyncio.sleep(0.05)
 
     summary = (
         f"✦ <b>» ʙʀᴏᴀᴅᴄᴀꜱᴛ ᴄᴏᴍᴘʟᴇᴛᴇ ✅</b>\n\n"
         f"<blockquote>"
-        f"• <b>ᴛᴏᴛᴀʟ:</b> <code>{len(user_ids)}</code>\n"
-        f"• <b>ꜱᴇɴᴛ:</b> <code>{sent}</code>\n"
-        f"• <b>ʙʟᴏᴄᴋᴇᴅ (ᴄʟᴇᴀɴᴇᴅ):</b> <code>{blocked}</code>\n"
-        f"• <b>ꜰᴀɪʟᴇᴅ:</b> <code>{failed}</code>"
+        f"❍ <b>ᴛᴏᴛᴀʟ:</b> <code>{len(user_ids)}</code>\n"
+        f"❍ <b>ꜱᴇɴᴛ:</b> <code>{sent}</code>\n"
+        f"❍ <b>ʙʟᴏᴄᴋᴇᴅ (ᴄʟᴇᴀɴᴇᴅ):</b> <code>{blocked}</code>\n"
+        f"❍ <b>ꜰᴀɪʟᴇᴅ:</b> <code>{failed}</code>"
         f"</blockquote>"
     )
     try:
@@ -187,7 +191,7 @@ async def cmd_broadcast(message: Message, bot: Bot) -> None:
 
 
 # =============================================================================
-# SETTINGS PANEL CALLBACKS
+# SETTINGS PANEL
 # =============================================================================
 
 
@@ -201,17 +205,86 @@ async def cb_admin_settings(callback: CallbackQuery, state: FSMContext) -> None:
 
     await state.clear()
     stats = await db.get_stats()
-    photos = db.get_photo_counts()
     await safe_edit_media(
         message=callback.message,
-        photo=db.get_random_photo("SETTINGS"),
-        caption=settings_caption(stats, photos),
+        photo=db.get_random_photo(),
+        caption=settings_caption(stats, db.get_photo_count(), db.get_reaction_emojis()),
         reply_markup=settings_keyboard(),
     )
 
 
 # =============================================================================
-# FSUB MANAGEMENT CALLBACKS & FSM
+# INTERACTIVE REACTION EMOJI PICKER
+# =============================================================================
+
+
+@router.callback_query(F.data == "admin:reactions")
+async def cb_admin_reactions(callback: CallbackQuery, state: FSMContext) -> None:
+    await callback.answer()  # 0ms instant ack
+    if not callback.from_user or not callback.message:
+        return
+    if not config.is_admin(callback.from_user.id):
+        return
+
+    await state.clear()
+    active = db.get_reaction_emojis()
+    await safe_edit_media(
+        message=callback.message,
+        photo=db.get_random_photo(),
+        caption=reaction_picker_caption(active),
+        reply_markup=reaction_picker_keyboard(active),
+    )
+
+
+@router.callback_query(F.data.startswith("admin:react_toggle:"))
+async def cb_admin_react_toggle(callback: CallbackQuery) -> None:
+    if not callback.from_user or not callback.message:
+        await callback.answer()
+        return
+    if not config.is_admin(callback.from_user.id):
+        await callback.answer()
+        return
+
+    try:
+        idx = int(callback.data.split(":")[2])
+        emoji = ALL_AVAILABLE_EMOJIS[idx]
+    except (IndexError, ValueError):
+        await callback.answer()
+        return
+
+    changed, active = await db.toggle_reaction_emoji(emoji)
+    if not changed:
+        await callback.answer("At least 1 reaction emoji must stay ON!", show_alert=True)
+        return
+
+    await callback.answer(f"Updated {emoji}")
+    await safe_edit_media(
+        message=callback.message,
+        photo=db.get_random_photo(),
+        caption=reaction_picker_caption(active),
+        reply_markup=reaction_picker_keyboard(active),
+    )
+
+
+@router.callback_query(F.data == "admin:react_reset")
+async def cb_admin_react_reset(callback: CallbackQuery) -> None:
+    await callback.answer("Reset to default reactions!")
+    if not callback.from_user or not callback.message:
+        return
+    if not config.is_admin(callback.from_user.id):
+        return
+
+    active = await db.reset_reaction_emojis()
+    await safe_edit_media(
+        message=callback.message,
+        photo=db.get_random_photo(),
+        caption=reaction_picker_caption(active),
+        reply_markup=reaction_picker_keyboard(active),
+    )
+
+
+# =============================================================================
+# FSUB MANAGEMENT (WITH ADMIN CHECK)
 # =============================================================================
 
 
@@ -227,7 +300,7 @@ async def cb_admin_fsub(callback: CallbackQuery, state: FSMContext) -> None:
     caption, kb = _fsub_manage_view()
     await safe_edit_media(
         message=callback.message,
-        photo=db.get_random_photo("SETTINGS"),
+        photo=db.get_random_photo(),
         caption=caption,
         reply_markup=kb,
     )
@@ -254,7 +327,7 @@ async def cb_admin_fsub_add(callback: CallbackQuery, state: FSMContext) -> None:
     )
     await safe_edit_media(
         message=callback.message,
-        photo=db.get_random_photo("SETTINGS"),
+        photo=db.get_random_photo(),
         caption=caption,
         reply_markup=kb,
     )
@@ -273,6 +346,15 @@ async def handle_fsub_input(message: Message, bot: Bot, state: FSMContext) -> No
     chat_ref: int | str = int(raw) if raw.lstrip("-").isdigit() else raw
     try:
         chat = await bot.get_chat(chat_ref)
+        ok, err_msg = await is_bot_admin(bot, chat.id)
+        if not ok:
+            await message.answer(
+                f"✦ <b>» ʙᴏᴛ ɪꜱ ɴᴏᴛ ᴀᴅᴍɪɴ ❗️</b>\n\n"
+                f"<blockquote>{esc(err_msg)}</blockquote>",
+                parse_mode="HTML",
+            )
+            return
+
         invite_link = chat.invite_link
         if not invite_link:
             if chat.username:
@@ -288,10 +370,10 @@ async def handle_fsub_input(message: Message, bot: Bot, state: FSMContext) -> No
         )
         await state.clear()
         caption, kb = _fsub_manage_view()
-        await message.answer_photo(
-            photo=db.get_random_photo("SETTINGS"),
+        await safe_send_photo_or_text(
+            message=message,
+            photo=db.get_random_photo(),
             caption=caption,
-            parse_mode="HTML",
             reply_markup=kb,
         )
     except Exception as e:
@@ -319,14 +401,14 @@ async def cb_admin_fsub_del(callback: CallbackQuery) -> None:
     caption, kb = _fsub_manage_view()
     await safe_edit_media(
         message=callback.message,
-        photo=db.get_random_photo("SETTINGS"),
+        photo=db.get_random_photo(),
         caption=caption,
         reply_markup=kb,
     )
 
 
 # =============================================================================
-# RANDOM PHOTOS POOL (BATCH UPLOADER + CLEAR POOL)
+# GLOBAL RANDOM PHOTOS POOL (BATCH UPLOADER + CLEAR POOL)
 # =============================================================================
 
 
@@ -341,13 +423,13 @@ async def cb_admin_photos(callback: CallbackQuery, state: FSMContext) -> None:
     await state.clear()
     await safe_edit_media(
         message=callback.message,
-        photo=db.get_random_photo("SETTINGS"),
-        caption=photo_pool_caption(db.get_photo_counts()),
+        photo=db.get_random_photo(),
+        caption=photo_pool_caption(db.get_photo_count()),
         reply_markup=photo_pool_keyboard(),
     )
 
 
-@router.callback_query(F.data.startswith("admin:photo_add:"))
+@router.callback_query(F.data == "admin:photo_add")
 async def cb_admin_photo_add(callback: CallbackQuery, state: FSMContext) -> None:
     await callback.answer()  # 0ms instant ack
     if not callback.from_user or not callback.message:
@@ -355,25 +437,21 @@ async def cb_admin_photo_add(callback: CallbackQuery, state: FSMContext) -> None
     if not config.is_admin(callback.from_user.id):
         return
 
-    cat = callback.data.split(":")[2].upper()
-    if cat not in VALID_PHOTO_CATEGORIES:
-        return
-
     await state.set_state(AdminState.batch_photos)
-    await state.update_data(category=cat, file_ids=[])
+    await state.update_data(file_ids=[])
 
     caption = (
-        f"✦ <b>» ʙᴀᴛᴄʜ ᴘʜᴏᴛᴏ ᴜᴘʟᴏᴀᴅᴇʀ ({cat}) 🖼</b>\n\n"
-        f"<blockquote>"
-        f"ꜱᴇɴᴅ 1 ᴏʀ ᴍᴏʀᴇ ᴘʜᴏᴛᴏꜱ ɴᴏᴡ.\n"
-        f"ᴛᴀᴘ <b>ᴅᴏɴᴇ</b> ᴡʜᴇɴ ꜰɪɴɪꜱʜᴇᴅ ᴛᴏ ꜱᴀᴠᴇ ᴛʜᴇᴍ ᴛᴏ ᴍᴏɴɢᴏᴅʙ &amp; ʀᴀᴍ ᴄᴀᴄʜᴇ."
-        f"</blockquote>"
+        "✦ <b>» ɢʟᴏʙᴀʟ ʙᴀᴛᴄʜ ᴘʜᴏᴛᴏ ᴜᴘʟᴏᴀᴅᴇʀ 🖼</b>\n\n"
+        "<blockquote>"
+        "ꜱᴇɴᴅ 1 ᴏʀ ᴍᴏʀᴇ ᴘʜᴏᴛᴏꜱ ɴᴏᴡ.\n"
+        "ᴛᴀᴘ <b>✅ ᴅᴏɴᴇ</b> ᴡʜᴇɴ ꜰɪɴɪꜱʜᴇᴅ ᴛᴏ ꜱᴀᴠᴇ ᴛʜᴇᴍ ᴛᴏ ᴛʜᴇ ɢʟᴏʙᴀʟ ɴᴏ-ʀᴇᴘᴇᴀᴛ ᴘᴏᴏʟ."
+        "</blockquote>"
     )
     await safe_edit_media(
         message=callback.message,
-        photo=db.get_random_photo("SETTINGS"),
+        photo=db.get_random_photo(),
         caption=caption,
-        reply_markup=_batch_upload_kb(cat, 0),
+        reply_markup=_batch_upload_kb(0),
     )
 
 
@@ -383,38 +461,36 @@ async def handle_batch_photo(message: Message, state: FSMContext) -> None:
         return
 
     data = await state.get_data()
-    cat = data.get("category", "START")
     file_ids: list[str] = list(data.get("file_ids", []))
     file_ids.append(message.photo[-1].file_id)
     await state.update_data(file_ids=file_ids)
 
     await message.answer(
-        f"✦ <b>» ǫᴜᴇᴜᴇᴅ <code>{len(file_ids)}</code> ᴘʜᴏᴛᴏ(ꜱ) ꜰᴏʀ <code>{cat}</code>.</b>",
+        f"✦ <b>» ǫᴜᴇᴜᴇᴅ <code>{len(file_ids)}</code> ᴘʜᴏᴛᴏ(ꜱ) ꜰᴏʀ ɢʟᴏʙᴀʟ ᴘᴏᴏʟ.</b>",
         parse_mode="HTML",
-        reply_markup=_batch_upload_kb(cat, len(file_ids)),
+        reply_markup=_batch_upload_kb(len(file_ids)),
     )
 
 
-@router.callback_query(F.data.startswith("admin:photo_done:"))
+@router.callback_query(F.data == "admin:photo_done")
 async def cb_admin_photo_done(callback: CallbackQuery, state: FSMContext) -> None:
-    await callback.answer()  # 0ms instant ack
+    await callback.answer("Photos saved to Global Pool!")
     if not callback.from_user or not callback.message:
         return
     if not config.is_admin(callback.from_user.id):
         return
 
     data = await state.get_data()
-    cat = data.get("category") or callback.data.split(":")[2].upper()
     file_ids: list[str] = list(data.get("file_ids", []))
     await state.clear()
 
     if file_ids:
-        await db.add_photos_to_pool(cat, file_ids)
+        await db.add_photos_to_pool(file_ids)
 
     await safe_edit_media(
         message=callback.message,
-        photo=db.get_random_photo("SETTINGS"),
-        caption=photo_pool_caption(db.get_photo_counts()),
+        photo=db.get_random_photo(),
+        caption=photo_pool_caption(db.get_photo_count()),
         reply_markup=photo_pool_keyboard(),
     )
 
@@ -430,28 +506,24 @@ async def cb_admin_photo_cancel(callback: CallbackQuery, state: FSMContext) -> N
     await state.clear()
     await safe_edit_media(
         message=callback.message,
-        photo=db.get_random_photo("SETTINGS"),
-        caption=photo_pool_caption(db.get_photo_counts()),
+        photo=db.get_random_photo(),
+        caption=photo_pool_caption(db.get_photo_count()),
         reply_markup=photo_pool_keyboard(),
     )
 
 
-@router.callback_query(F.data.startswith("admin:photo_clear:"))
+@router.callback_query(F.data == "admin:photo_clear")
 async def cb_admin_photo_clear(callback: CallbackQuery) -> None:
-    await callback.answer()  # 0ms instant ack
+    await callback.answer("Global photo pool cleared!")
     if not callback.from_user or not callback.message:
         return
     if not config.is_admin(callback.from_user.id):
         return
 
-    cat = callback.data.split(":")[2].upper()
-    if cat not in VALID_PHOTO_CATEGORIES:
-        return
-
-    await db.clear_photo_pool(cat)
+    await db.clear_photo_pool()
     await safe_edit_media(
         message=callback.message,
-        photo=db.get_random_photo("SETTINGS"),
-        caption=photo_pool_caption(db.get_photo_counts()),
+        photo=db.get_random_photo(),
+        caption=photo_pool_caption(db.get_photo_count()),
         reply_markup=photo_pool_keyboard(),
     )

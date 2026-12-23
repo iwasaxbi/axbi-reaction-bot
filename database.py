@@ -10,7 +10,13 @@ import config
 
 logger = logging.getLogger(__name__)
 
-VALID_PHOTO_CATEGORIES = ("START", "FSUB", "SETTINGS")
+# Standard Telegram reaction emojis available in the in-bot picker
+ALL_AVAILABLE_EMOJIS: list[str] = [
+    "🔥", "❤️", "😍", "⚡", "👍", "🎉",
+    "💯", "🤩", "👏", "🥰", "😁", "🤯",
+    "😎", "🤝", "🫡", "🏆", "😈", "👀",
+    "❤️‍🔥", "🕊", "🐳", "🍓", "🍾", "💋",
+]
 
 
 class Database:
@@ -24,10 +30,14 @@ class Database:
         self.fsub_channels = None
         self.photos = None
         self.chats = None
+        self.settings = None
 
         # In-Memory RAM Caches (0ms reads)
-        self._photo_cache: dict[str, list[str]] = {c: [] for c in VALID_PHOTO_CATEGORIES}
-        self._last_photo: dict[str, str] = {}
+        self._photo_pool: list[str] = []
+        self._photo_bag: list[str] = []
+        self._last_photo: str | None = None
+
+        self._reaction_emojis: list[str] = list(config.DEFAULT_EMOJIS)
         self._fsub_cache: list[dict[str, Any]] = []
         self._known_users: set[int] = set()
         self._known_chats: set[int] = set()
@@ -53,21 +63,35 @@ class Database:
         self.fsub_channels = self.db["fsub_channels"]
         self.photos = self.db["photos"]
         self.chats = self.db["chats"]
+        self.settings = self.db["settings"]
 
         await self.client.admin.command("ping")
         logger.info("Connected to MongoDB (%s).", config.DB_NAME)
 
     async def warm_cache(self) -> None:
-        """Load photo pools, FSub channels, and known IDs into RAM on startup."""
+        """Load global photo pool, reaction emojis, FSub channels, and known IDs into RAM."""
         try:
-            # 1. Photo Pools
-            self._photo_cache = {c: [] for c in VALID_PHOTO_CATEGORIES}
+            # 1. Global Photo Pool (auto-merges any legacy START/FSUB/SETTINGS docs)
+            merged_photos: list[str] = []
+            seen: set[str] = set()
             async for doc in self.photos.find({}):
-                cat = doc.get("_id")
-                if cat in self._photo_cache:
-                    self._photo_cache[cat] = list(doc.get("file_ids", []))
+                for fid in doc.get("file_ids", []):
+                    if fid and fid not in seen:
+                        seen.add(fid)
+                        merged_photos.append(fid)
 
-            # 2. FSub Channels
+            self._photo_pool = merged_photos
+            self._photo_bag = []
+            self._last_photo = None
+
+            # 2. Reaction Emojis
+            react_doc = await self.settings.find_one({"_id": "reactions"})
+            if react_doc and react_doc.get("emojis"):
+                self._reaction_emojis = list(react_doc["emojis"])
+            else:
+                self._reaction_emojis = list(config.DEFAULT_EMOJIS)
+
+            # 3. FSub Channels
             self._fsub_cache = []
             async for doc in self.fsub_channels.find({}).sort("added_at", 1):
                 self._fsub_cache.append({
@@ -76,7 +100,7 @@ class Database:
                     "invite_link": doc.get("invite_link", ""),
                 })
 
-            # 3. Known Users & Chats (avoids redundant writes on every update)
+            # 4. Known Users & Chats
             self._known_users = {
                 doc["_id"] async for doc in self.users.find({}, {"_id": 1})
             }
@@ -85,8 +109,9 @@ class Database:
             }
 
             logger.info(
-                "RAM Cache warmed | Photos: %s | FSub: %d | Users: %d | Chats: %d",
-                self.get_photo_counts(),
+                "RAM Cache warmed | Global Photos: %d | Reactions: %d | FSub: %d | Users: %d | Chats: %d",
+                len(self._photo_pool),
+                len(self._reaction_emojis),
                 len(self._fsub_cache),
                 len(self._known_users),
                 len(self._known_chats),
@@ -99,53 +124,93 @@ class Database:
             self.client.close()
 
     # =========================================================================
-    # RANDOM PHOTOS POOL (RAM-FIRST, 0ms LATENCY, NO BACK-TO-BACK REPEATS)
+    # GLOBAL RANDOM PHOTOS POOL (SHUFFLE-BAG: ZERO REPEATS UNTIL FULL CYCLE)
     # =========================================================================
 
-    def get_random_photo(self, category: str) -> str:
-        """Pick a random file_id from RAM without repeating the previous one."""
-        cat = category.upper()
-        pool = self._photo_cache.get(cat, [])
-        if not pool:
-            return config.FALLBACK_PHOTO
-        if len(pool) == 1:
-            self._last_photo[cat] = pool[0]
-            return pool[0]
+    def _refill_photo_bag(self) -> None:
+        bag = list(self._photo_pool)
+        random.shuffle(bag)
+        # Prevent back-to-back repeat across cycle boundaries
+        if len(bag) > 1 and bag[-1] == self._last_photo:
+            bag[0], bag[-1] = bag[-1], bag[0]
+        self._photo_bag = bag
 
-        last = self._last_photo.get(cat)
-        candidates = [fid for fid in pool if fid != last] or pool
-        choice = random.choice(candidates)
-        self._last_photo[cat] = choice
+    def get_random_photo(self, category: str = "GLOBAL") -> str:
+        """Pick the next unique photo from the global shuffle-bag (0ms RAM read)."""
+        if not self._photo_pool:
+            return config.FALLBACK_PHOTO
+        if len(self._photo_pool) == 1:
+            self._last_photo = self._photo_pool[0]
+            return self._photo_pool[0]
+
+        if not self._photo_bag:
+            self._refill_photo_bag()
+
+        choice = self._photo_bag.pop()
+        self._last_photo = choice
         return choice
 
-    def get_photo_counts(self) -> dict[str, int]:
-        return {c: len(self._photo_cache.get(c, [])) for c in VALID_PHOTO_CATEGORIES}
+    def get_photo_count(self) -> int:
+        return len(self._photo_pool)
 
-    async def add_photos_to_pool(self, category: str, file_ids: list[str]) -> int:
-        cat = category.upper()
-        if cat not in VALID_PHOTO_CATEGORIES or not file_ids:
+    async def add_photos_to_pool(self, file_ids: list[str]) -> int:
+        if not file_ids:
             return 0
-        # Deduplicate while preserving order
-        existing = set(self._photo_cache[cat])
-        new_ids = [fid for fid in file_ids if fid not in existing]
+        existing = set(self._photo_pool)
+        new_ids = [fid for fid in file_ids if fid and fid not in existing]
         if not new_ids:
             return 0
 
-        self._photo_cache[cat].extend(new_ids)
+        self._photo_pool.extend(new_ids)
+        # Add new photos into the active bag and reshuffle so they appear right away
+        self._photo_bag.extend(new_ids)
+        random.shuffle(self._photo_bag)
+
         await self.photos.update_one(
-            {"_id": cat},
+            {"_id": "GLOBAL"},
             {"$addToSet": {"file_ids": {"$each": new_ids}}},
             upsert=True,
         )
         return len(new_ids)
 
-    async def clear_photo_pool(self, category: str) -> None:
-        cat = category.upper()
-        if cat not in VALID_PHOTO_CATEGORIES:
-            return
-        self._photo_cache[cat] = []
-        self._last_photo.pop(cat, None)
-        await self.photos.delete_one({"_id": cat})
+    async def clear_photo_pool(self) -> None:
+        self._photo_pool = []
+        self._photo_bag = []
+        self._last_photo = None
+        await self.photos.delete_many({})
+
+    # =========================================================================
+    # DYNAMIC REACTION EMOJIS (RAM-CACHED + MONGODB PERSISTED)
+    # =========================================================================
+
+    def get_reaction_emojis(self) -> list[str]:
+        return list(self._reaction_emojis) if self._reaction_emojis else list(config.DEFAULT_EMOJIS)
+
+    async def toggle_reaction_emoji(self, emoji: str) -> tuple[bool, list[str]]:
+        """Toggle an emoji ON/OFF. Returns (changed, updated_list)."""
+        if emoji in self._reaction_emojis:
+            # Always keep at least 1 emoji active
+            if len(self._reaction_emojis) <= 1:
+                return False, list(self._reaction_emojis)
+            self._reaction_emojis.remove(emoji)
+        else:
+            self._reaction_emojis.append(emoji)
+
+        await self.settings.update_one(
+            {"_id": "reactions"},
+            {"$set": {"emojis": self._reaction_emojis}},
+            upsert=True,
+        )
+        return True, list(self._reaction_emojis)
+
+    async def reset_reaction_emojis(self) -> list[str]:
+        self._reaction_emojis = list(config.DEFAULT_EMOJIS)
+        await self.settings.update_one(
+            {"_id": "reactions"},
+            {"$set": {"emojis": self._reaction_emojis}},
+            upsert=True,
+        )
+        return list(self._reaction_emojis)
 
     # =========================================================================
     # USERS & CHATS (NON-BLOCKING BACKGROUND WRITES)
@@ -221,7 +286,6 @@ class Database:
             },
             upsert=True,
         )
-        # Update RAM cache immediately
         self._fsub_cache = [c for c in self._fsub_cache if c["channel_id"] != channel_id]
         self._fsub_cache.append({
             "channel_id": channel_id,

@@ -13,6 +13,7 @@ from ui_helper import (
     fsub_caption,
     fsub_keyboard,
     safe_edit_media,
+    safe_send_photo_or_text,
     start_caption,
     start_keyboard,
 )
@@ -27,20 +28,33 @@ _JOINED_STATUSES = {
 }
 
 
+async def is_bot_admin(bot: Bot, chat_id: int | str) -> tuple[bool, str]:
+    """Verify the bot is an admin in the target channel before adding it to FSub."""
+    try:
+        me = await bot.get_me()
+        member = await bot.get_chat_member(chat_id=chat_id, user_id=me.id)
+        if member.status in {ChatMemberStatus.ADMINISTRATOR, ChatMemberStatus.CREATOR}:
+            return True, "OK"
+        return False, "Bot is in the channel, but not promoted as Admin."
+    except Exception as e:
+        return False, str(e)
+
+
 async def _check_single_channel(
     bot: Bot,
     user_id: int,
     channel: dict[str, Any],
 ) -> dict[str, Any] | None:
     """Return the channel dict if the user has NOT joined, else None."""
+    cid = channel["channel_id"]
     try:
-        member = await bot.get_chat_member(chat_id=channel["channel_id"], user_id=user_id)
+        member = await bot.get_chat_member(chat_id=cid, user_id=user_id)
         if member.status in _JOINED_STATUSES:
             return None
         return channel
     except Exception as e:
-        # If the bot lacks access or channel is unreachable, fail open so users aren't locked out
-        logger.debug("FSub check skipped for channel %s: %s", channel.get("channel_id"), e)
+        # Log as warning so Render logs clearly show if bot lost admin rights in a channel
+        logger.warning("FSub check failed for channel %s (user %s): %s", cid, user_id, e)
         return None
 
 
@@ -61,28 +75,32 @@ async def get_missing_fsub(bot: Bot, user_id: int) -> list[dict[str, Any]]:
 
 
 async def send_fsub_prompt(message: Message, missing: list[dict[str, Any]]) -> None:
-    """Send the FSub gate photo with RAM-cached photo and 2-column join grid."""
+    """Send the FSub gate with global shuffle-bag photo and automatic text fallback."""
     first = message.from_user.first_name if message.from_user else "User"
-    photo = db.get_random_photo("FSUB")
-    await message.answer_photo(
+    photo = db.get_random_photo()
+    await safe_send_photo_or_text(
+        message=message,
         photo=photo,
         caption=fsub_caption(first),
-        parse_mode="HTML",
         reply_markup=fsub_keyboard(missing),
     )
 
 
 @router.callback_query(F.data == "fsub:verify")
 async def cb_fsub_verify(callback: CallbackQuery, bot: Bot) -> None:
-    await callback.answer()  # 0ms instant ack
     if not callback.from_user or not callback.message:
+        await callback.answer()
         return
 
     user = callback.from_user
     missing = await get_missing_fsub(bot, user.id)
 
     if missing:
-        photo = db.get_random_photo("FSUB")
+        await callback.answer(
+            "✦ ᴏᴏᴘs, ɴᴏᴛ ʏᴇᴛ ~ ᴊᴏɪɴ ᴀʟʟ ᴄʜᴀɴɴᴇʟs ꜰɪʀsᴛ ✧",
+            show_alert=True,
+        )
+        photo = db.get_random_photo()
         await safe_edit_media(
             message=callback.message,
             photo=photo,
@@ -91,10 +109,10 @@ async def cb_fsub_verify(callback: CallbackQuery, bot: Bot) -> None:
         )
         return
 
-    # User has joined all channels — transition in-place to the Start menu
+    await callback.answer()  # 0ms instant ack
     me = await bot.get_me()
     is_clone = clone_manager.is_clone(bot.id)
-    photo = db.get_random_photo("START")
+    photo = db.get_random_photo()
     await safe_edit_media(
         message=callback.message,
         photo=photo,
