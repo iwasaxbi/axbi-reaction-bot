@@ -50,6 +50,11 @@ def esc(text: Any) -> str:
     return html.escape(str(text or ""))
 
 
+def _short_bot_name(bot_name: str) -> str:
+    """Keep only the clean name before '|' for single-line menu headers."""
+    return (bot_name or "").split("|")[0].strip() or str(bot_name or "")
+
+
 # =============================================================================
 # NATIVE COLORED INLINE BUTTON BUILDER
 # =============================================================================
@@ -214,7 +219,7 @@ async def safe_edit_media(
 
 
 def start_caption(first_name: str, bot_name: str, is_clone: bool = False) -> str:
-    safe_bot = esc(sc(bot_name))
+    safe_bot = esc(sc(_short_bot_name(bot_name)))
     body = (
         "ᴡᴇʟᴄᴏᴍᴇ ᴛᴏ ᴛʜᴇ ᴀᴜᴛᴏ ʀᴇᴀᴄᴛɪᴏɴ ʙᴏᴛ,\n"
         "ᴀᴅᴅ ᴍᴇ ᴛᴏ ʏᴏᴜʀ ᴄʜᴀɴɴᴇʟꜱ ᴏʀ ɢʀᴏᴜᴘꜱ\n"
