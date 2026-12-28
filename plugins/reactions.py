@@ -105,7 +105,7 @@ def _parse_post_link(link: str) -> tuple[Optional[int | str], Optional[int]]:
 
 
 # =============================================================================
-# /react COMMAND — REACT TO EXISTING / HISTORICAL CHANNEL POSTS
+# /react COMMAND — INSTANT REACTIONS ON EXISTING / HISTORICAL CHANNEL POSTS
 # =============================================================================
 
 
@@ -113,9 +113,9 @@ def _parse_post_link(link: str) -> tuple[Optional[int | str], Optional[int]]:
 async def cmd_react_old_post(message: Message, bot: Bot) -> None:
     """
     Usage:
-      /react <post_link>            -> Wave-based reactions on 1 old post
-      /react <post_link> now        -> Instant staggered reactions (2–8s)
-      /react <post_link> <end_id>   -> Range of old posts (max 30 posts)
+      /react <post_link>            -> Instant reactions from all bots (0s delay)
+      /react <post_link> <end_id>   -> Instant reactions on a range (max 30 posts)
+      /react <post_link> wave       -> Optional wave delay (2–3m -> 9–12m)
     """
     if not message.from_user or clone_manager.is_clone(bot.id):
         return
@@ -123,16 +123,20 @@ async def cmd_react_old_post(message: Message, bot: Bot) -> None:
         return
 
     parts = (message.text or "").split()
+    # Guard against accidental double command like "/react /react <link>"
+    while len(parts) > 1 and parts[1].lower().startswith("/react"):
+        parts.pop(1)
+
     if len(parts) < 2:
         await message.answer(
             "✦ <b>» ʀᴇᴀᴄᴛ ᴛᴏ ᴇxɪꜱᴛɪɴɢ ᴘᴏꜱᴛꜱ ⚡</b>\n\n"
             "<blockquote>"
-            "<b>ꜱɪɴɢʟᴇ ᴘᴏꜱᴛ (ᴡᴀᴠᴇ ᴅᴇʟᴀʏ):</b>\n"
+            "<b>ꜱɪɴɢʟᴇ ᴘᴏꜱᴛ (ɪɴꜱᴛᴀɴᴛ — 0ꜱ ᴅᴇʟᴀʏ):</b>\n"
             "<code>/react https://t.me/channel/125</code>\n\n"
-            "<b>ꜱɪɴɢʟᴇ ᴘᴏꜱᴛ (ɪɴꜱᴛᴀɴᴛ):</b>\n"
-            "<code>/react https://t.me/channel/125 now</code>\n\n"
             "<b>ᴍᴜʟᴛɪᴘʟᴇ ᴘᴏꜱᴛꜱ (ʀᴀɴɢᴇ, ᴍᴀx 30):</b>\n"
-            "<code>/react https://t.me/channel/110 125</code>"
+            "<code>/react https://t.me/channel/110 125</code>\n\n"
+            "<b>ᴏᴘᴛɪᴏɴᴀʟ ᴡᴀᴠᴇ ᴍᴏᴅᴇ:</b>\n"
+            "<code>/react https://t.me/channel/125 wave</code>"
             "</blockquote>",
             parse_mode="HTML",
         )
@@ -147,13 +151,13 @@ async def cmd_react_old_post(message: Message, bot: Bot) -> None:
         )
         return
 
-    instant_mode = False
+    wave_mode = False
     end_id = start_id
 
     if len(parts) >= 3:
         arg2 = parts[2].strip().lower()
-        if arg2 == "now":
-            instant_mode = True
+        if arg2 == "wave":
+            wave_mode = True
         elif arg2.isdigit():
             end_id = int(arg2)
             if end_id < start_id:
@@ -166,8 +170,8 @@ async def cmd_react_old_post(message: Message, bot: Bot) -> None:
                 )
                 return
 
-    if len(parts) >= 4 and parts[3].strip().lower() == "now":
-        instant_mode = True
+    if len(parts) >= 4 and parts[3].strip().lower() == "wave":
+        wave_mode = True
 
     # Resolve public @username to numeric chat_id
     try:
@@ -188,16 +192,13 @@ async def cmd_react_old_post(message: Message, bot: Bot) -> None:
 
     post_ids = list(range(start_id, end_id + 1))
     for mid in post_ids:
-        for idx, b in enumerate(all_bots, start=1):
-            if instant_mode:
-                delay = random.uniform(1.0, 6.0) + (idx * 0.6)
-            else:
-                delay = _next_wave_delay(chat_id, mid)
+        for b in all_bots:
+            delay = _next_wave_delay(chat_id, mid) if wave_mode else 0.0
             spawn_bg_task(_react_to_message(b, chat_id, mid, delay=delay))
 
-    mode_text = "ɪɴꜱᴛᴀɴᴛ (1–10ꜱ)" if instant_mode else "ᴡᴀᴠᴇ (2–3ᴍ → 9–12ᴍ)"
+    mode_text = "ᴡᴀᴠᴇ (2–3ᴍ → 9–12ᴍ)" if wave_mode else "ɪɴꜱᴛᴀɴᴛ (0ꜱ ᴅᴇʟᴀʏ ⚡)"
     await message.answer(
-        f"✦ <b>» ʀᴇᴀᴄᴛɪᴏɴꜱ ꜱᴄʜᴇᴅᴜʟᴇᴅ ✅</b>\n\n"
+        f"✦ <b>» ʀᴇᴀᴄᴛɪᴏɴꜱ ᴅɪꜱᴘᴀᴛᴄʜᴇᴅ ✅</b>\n\n"
         f"<blockquote>"
         f"❍ <b>ᴄʜᴀɴɴᴇʟ:</b> {esc(chat_title)}\n"
         f"❍ <b>ᴘᴏꜱᴛꜱ:</b> <code>{start_id}</code>"
