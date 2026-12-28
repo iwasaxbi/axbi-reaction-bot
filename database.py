@@ -10,14 +10,32 @@ import config
 
 logger = logging.getLogger(__name__)
 
-# Standard Telegram reaction emojis available in the in-bot picker
+# Full standard Telegram reaction emojis available in the in-bot picker
 ALL_AVAILABLE_EMOJIS: list[str] = [
-    "🔥", "❤️", "❤️‍🔥", "🥰", "🍾", "🤩",
-    "💯", "😈", "🤝", "👌", "👍", "🆒",
-    "😁", "🌭", "😍", "⚡", "🎉", "👏",
-    "🤯", "😎", "🫡", "🏆", "👀", "🕊",
-    "🐳", "🍓", "💋",
+    "❤️", "👍", "👎", "🔥", "🥰", "👏", "😁", "🤔", "🤯", "😱",
+    "🎉", "🤩", "🙏", "👌", "🕊", "🥴", "😍", "🐳", "❤️‍🔥", "🌚",
+    "🌭", "💯", "🏆", "💔", "🍓", "🍾", "💋", "😈", "😴", "😭",
+    "🤓", "👻", "👨‍💻", "👀", "🎃", "🙈", "😇", "😨", "🤝", "✍️",
+    "🤗", "🫡", "🎅", "⚡", "🎄", "☃️", "💅", "🤪", "🗿", "🆒",
+    "💘", "🙉", "🦄", "😘", "💊", "🙊", "😎", "👾", "🤷‍♂️", "🤷",
+    "🤷‍♀️",
 ]
+
+# 1-Tap Reaction Templates (Presets)
+REACTION_TEMPLATES: dict[str, dict[str, Any]] = {
+    "dark": {
+        "label": "ᴅᴀʀᴋ / ᴀᴇꜱᴛʜᴇᴛɪᴄ",
+        "emojis": ["🔥", "🤩", "🐳", "❤️‍🔥", "⚡", "😈", "🗿", "👀"],
+    },
+    "clean": {
+        "label": "ᴄʟᴇᴀɴ / ᴘᴏꜱɪᴛɪᴠᴇ",
+        "emojis": ["❤️", "🔥", "👍", "🥰", "👏", "🎉", "🤩", "💯"],
+    },
+    "hype": {
+        "label": "ʜʏᴘᴇ / ᴀɴɪᴍᴇ",
+        "emojis": ["🔥", "⚡", "🤯", "🤩", "💯", "😈", "👀", "👾"],
+    },
+}
 
 
 class Database:
@@ -204,14 +222,21 @@ class Database:
         )
         return True, list(self._reaction_emojis)
 
-    async def reset_reaction_emojis(self) -> list[str]:
-        self._reaction_emojis = list(config.DEFAULT_EMOJIS)
+    async def set_reaction_emojis(self, emojis: list[str]) -> list[str]:
+        """Replace active reaction emojis with a template or custom list."""
+        cleaned = [e for e in emojis if e in ALL_AVAILABLE_EMOJIS]
+        if not cleaned:
+            cleaned = list(config.DEFAULT_EMOJIS)
+        self._reaction_emojis = cleaned
         await self.settings.update_one(
             {"_id": "reactions"},
             {"$set": {"emojis": self._reaction_emojis}},
             upsert=True,
         )
         return list(self._reaction_emojis)
+
+    async def reset_reaction_emojis(self) -> list[str]:
+        return await self.set_reaction_emojis(list(config.DEFAULT_EMOJIS))
 
     # =========================================================================
     # USERS & CHATS (NON-BLOCKING BACKGROUND WRITES)

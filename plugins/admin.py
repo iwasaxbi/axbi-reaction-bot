@@ -11,7 +11,7 @@ from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMar
 
 import config
 from clone_manager import clone_manager
-from database import ALL_AVAILABLE_EMOJIS, db
+from database import ALL_AVAILABLE_EMOJIS, REACTION_TEMPLATES, db
 from plugins.fsub import is_bot_admin
 from ui_helper import (
     esc,
@@ -315,6 +315,32 @@ async def cb_admin_react_toggle(callback: CallbackQuery) -> None:
         return
 
     await callback.answer(f"Updated {emoji}")
+    await safe_edit_media(
+        message=callback.message,
+        photo=db.get_random_photo(),
+        caption=reaction_picker_caption(active),
+        reply_markup=reaction_picker_keyboard(active),
+    )
+
+
+@router.callback_query(F.data.startswith("admin:react_tpl:"))
+async def cb_admin_react_template(callback: CallbackQuery) -> None:
+    if not callback.from_user or not callback.message:
+        await callback.answer()
+        return
+    if not config.is_admin(callback.from_user.id):
+        await callback.answer()
+        return
+
+    parts = callback.data.split(":")
+    key = parts[2] if len(parts) > 2 else ""
+    tpl = REACTION_TEMPLATES.get(key)
+    if not tpl:
+        await callback.answer("Template not found!", show_alert=True)
+        return
+
+    active = await db.set_reaction_emojis(tpl["emojis"])
+    await callback.answer(f"Applied {tpl['label']}!")
     await safe_edit_media(
         message=callback.message,
         photo=db.get_random_photo(),

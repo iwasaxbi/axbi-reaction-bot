@@ -16,7 +16,7 @@ from aiogram.types import (
 )
 
 import config
-from database import ALL_AVAILABLE_EMOJIS
+from database import ALL_AVAILABLE_EMOJIS, REACTION_TEMPLATES
 
 logger = logging.getLogger(__name__)
 
@@ -473,14 +473,24 @@ def photo_pool_keyboard() -> InlineKeyboardMarkup:
 def reaction_picker_keyboard(active_emojis: list[str]) -> InlineKeyboardMarkup:
     active_set = set(active_emojis)
     rows: list[list[InlineKeyboardButton]] = []
-    row: list[InlineKeyboardButton] = []
 
+    # 1-Tap Reaction Templates
+    tpl_row: list[InlineKeyboardButton] = []
+    for key, tpl in REACTION_TEMPLATES.items():
+        tpl_row.append(
+            make_btn(f"▸ {tpl['label']}", callback_data=f"admin:react_tpl:{key}", style="primary")
+        )
+    if tpl_row:
+        rows.append(tpl_row)
+
+    # 5-column emoji grid (61 emojis)
+    row: list[InlineKeyboardButton] = []
     for idx, emoji in enumerate(ALL_AVAILABLE_EMOJIS):
         is_on = emoji in active_set
         label = f"● {emoji}" if is_on else f"○ {emoji}"
         style = "primary" if is_on else None
         row.append(make_btn(label, callback_data=f"admin:react_toggle:{idx}", style=style))
-        if len(row) == 4:
+        if len(row) == 5:
             rows.append(row)
             row = []
     if row:
