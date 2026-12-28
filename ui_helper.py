@@ -207,70 +207,74 @@ async def safe_edit_media(
 
 
 # =============================================================================
-# CAPTIONS (SS-MATCHED MULTI-BLOCKQUOTE + SMALL CAPS)
+# CAPTIONS (MINIMAL MONOCHROME • SMALL CAPS • GUIDED FOR PUBLIC USERS)
 # =============================================================================
 
 
 def start_caption(first_name: str, bot_name: str, is_clone: bool = False) -> str:
-    safe_user = esc(sc(first_name or "USER"))
     safe_bot = esc(sc(bot_name))
-    clone_line = (
-        ""
+    body = (
+        "◉ ᴀᴜᴛᴏ-ʀᴇᴀᴄᴛ ᴏɴ ᴇᴠᴇʀʏ ɴᴇᴡ ᴄʜᴀɴɴᴇʟ &amp; ɢʀᴏᴜᴘ ᴘᴏꜱᴛ ᴀᴜᴛᴏᴍᴀᴛɪᴄᴀʟʟʏ.\n"
+        "ᴀᴅᴅ ᴛʜɪꜱ ʙᴏᴛ ᴀꜱ ᴀᴅᴍɪɴ ɪɴ ʏᴏᴜʀ ᴄʜᴀɴɴᴇʟ ᴛᴏ ɢᴇᴛ ꜱᴛᴀʀᴛᴇᴅ."
         if is_clone
-        else "• <b>ᴄʟᴏɴᴇ ᴇɴɢɪɴᴇ:</b> ᴜꜱᴇ <code>/clone</code> ᴛᴏ ᴅᴇᴘʟᴏʏ ʏᴏᴜʀ ᴏᴡɴ ʙᴏᴛ ɪɴ ꜱᴇᴄᴏɴᴅꜱ.\n"
+        else (
+            "◉ ᴀᴜᴛᴏ-ʀᴇᴀᴄᴛ ᴏɴ ᴇᴠᴇʀʏ ɴᴇᴡ ᴄʜᴀɴɴᴇʟ &amp; ɢʀᴏᴜᴘ ᴘᴏꜱᴛ ᴀᴜᴛᴏᴍᴀᴛɪᴄᴀʟʟʏ.\n"
+            "ᴀᴅᴅ ᴛʜɪꜱ ʙᴏᴛ ᴀꜱ ᴀᴅᴍɪɴ ᴏʀ ᴄʟᴏɴᴇ ʏᴏᴜʀ ᴏᴡɴ ꜰʀᴇᴇ ᴡᴏʀᴋᴇʀ ʙᴏᴛꜱ ɪɴ ꜱᴇᴄᴏɴᴅꜱ."
+        )
     )
     return (
+        f"<blockquote><b>⊃ ᴡᴇʟᴄᴏᴍᴇ ᴛᴏ {safe_bot}</b></blockquote>\n\n"
         f"<blockquote>"
-        f"❍ ᴡᴇʟᴄᴏᴍᴇ ᴛᴏ <b>{safe_bot}</b> ꜱᴏ ʏᴏᴜ ꜰɪɴᴀʟʟʏ ꜱᴛᴀʀᴛᴇᴅ ᴍᴇ, <b><i>{safe_user}</i></b> ."
-        f"</blockquote>\n\n"
-        f"<blockquote>"
-        f"❍ <b>ʟɪꜱᴛᴇɴ ᴄᴀʀᴇꜰᴜʟʟʏ:</b>\n"
-        f"• <b>ᴘʀɪᴠᴀᴛᴇ ᴄʜᴀᴛ:</b> ɪ ʀᴇᴀᴄᴛ ᴛᴏ ʏᴏᴜʀ ᴍᴇꜱꜱᴀɢᴇꜱ. ᴄᴏɴꜱɪᴅᴇʀ ɪᴛ ᴀ ꜰᴀᴠᴏʀ.\n"
-        f"• <b>ɢʀᴏᴜᴘꜱ &amp; ᴄʜᴀɴɴᴇʟꜱ:</b> ᴀᴅᴅ ᴍᴇ ᴀɴᴅ ɪ'ʟʟ ʙᴇꜱᴛᴏᴡ ꜰɪᴛᴛɪɴɢ ʀᴇᴀᴄᴛɪᴏɴꜱ ᴡʜᴇɴ ᴛʜᴇ ᴍᴏᴍᴇɴᴛ ꜱᴛʀɪᴋᴇꜱ.\n"
-        f"{clone_line.rstrip()}"
-        f"</blockquote>\n\n"
-        f"<blockquote>"
-        f"❍ ᴜꜱᴇ ᴛʜᴇ ʙᴜᴛᴛᴏɴꜱ ʙᴇʟᴏᴡ. ᴀɴᴅ ᴅᴏɴ'ᴛ ᴍᴀᴋᴇ ᴍᴇ ʀᴇᴘᴇᴀᴛ ᴍʏꜱᴇʟꜰ."
+        f"{body}\n\n"
+        f"ᴍᴀɪɴᴛᴀɪɴᴇᴅ ʙʏ @ᴘʀᴏᴀxʙɪ."
         f"</blockquote>"
     )
 
 
 def help_caption() -> str:
     return (
-        f"<blockquote>"
-        f"❍ <b>ʜᴇʟᴘ &amp; ᴄᴏᴍᴍᴀɴᴅꜱ ⚡</b>"
-        f"</blockquote>\n\n"
-        f"<blockquote>"
-        f"<b>1. ᴀᴜᴛᴏ-ʀᴇᴀᴄᴛɪᴏɴꜱ:</b>\n"
-        f"• ᴀᴅᴅ ᴍᴇ ᴛᴏ ʏᴏᴜʀ ᴄʜᴀɴɴᴇʟ ᴏʀ ɢʀᴏᴜᴘ ᴀꜱ ᴀᴅᴍɪɴ.\n"
-        f"• ɪ ᴡɪʟʟ ᴀᴜᴛᴏᴍᴀᴛɪᴄᴀʟʟʏ ʀᴇᴀᴄᴛ ᴛᴏ ᴇᴠᴇʀʏ ɴᴇᴡ ᴘᴏꜱᴛ (5–45ꜱ ɴᴀᴛᴜʀᴀʟ ᴅᴇʟᴀʏ ɪɴ ᴄʜᴀɴɴᴇʟꜱ).\n\n"
-        f"<b>2. ᴍᴜʟᴛɪ-ʙᴏᴛ ᴄʟᴏɴɪɴɢ:</b>\n"
-        f"• <code>/clone &lt;token&gt;</code> — ᴅᴇᴘʟᴏʏ ʏᴏᴜʀ ᴏᴡɴ ʙᴏᴛ (ᴍᴀx {config.MAX_USER_CLONES})\n"
-        f"• <code>/mybots</code> — ᴍᴀɴᴀɢᴇ ʏᴏᴜʀ ᴄʟᴏɴᴇᴅ ʙᴏᴛꜱ\n"
-        f"• <code>/pausebot</code> — ᴘᴀᴜꜱᴇ / ʀᴇꜱᴜᴍᴇ ᴀ ᴄʟᴏɴᴇ\n"
-        f"• <code>/removebot</code> — ꜱᴛᴏᴘ &amp; ᴅᴇʟᴇᴛᴇ ᴀ ᴄʟᴏɴᴇ"
+        f"<blockquote><b>⊃ ʜᴏᴡ ᴛᴏ ᴜꜱᴇ</b></blockquote>\n\n"
+        f"<blockquote expandable>"
+        f"◉ <b>ꜱᴛᴇᴘ 1 — ᴀᴅᴅ ᴛᴏ ᴄʜᴀɴɴᴇʟ / ɢʀᴏᴜᴘ</b>\n"
+        f"ᴛᴀᴘ <b>+ ᴀᴅᴅ ᴛᴏ ᴄʜᴀɴɴᴇʟ</b> ᴏʀ <b>+ ᴀᴅᴅ ᴛᴏ ɢʀᴏᴜᴘ</b> ᴏɴ ᴛʜᴇ ʜᴏᴍᴇ ᴍᴇɴᴜ ᴀɴᴅ ɢʀᴀɴᴛ ᴀᴅᴍɪɴ ʀɪɢʜᴛꜱ.\n\n"
+        f"◉ <b>ꜱᴛᴇᴘ 2 — ᴇɴᴀʙʟᴇ ʀᴇᴀᴄᴛɪᴏɴꜱ</b>\n"
+        f"ᴏᴘᴇɴ ʏᴏᴜʀ ᴄʜᴀɴɴᴇʟ ꜱᴇᴛᴛɪɴɢꜱ → <b>ʀᴇᴀᴄᴛɪᴏɴꜱ</b> → ᴛᴜʀɴ <b>ᴀʟʟ ʀᴇᴀᴄᴛɪᴏɴꜱ</b> ᴏɴ.\n\n"
+        f"◉ <b>ꜱᴛᴇᴘ 3 — ɢᴇᴛ ᴍᴏʀᴇ ʀᴇᴀᴄᴛɪᴏɴꜱ (ᴄʟᴏɴɪɴɢ)</b>\n"
+        f"ᴛᴀᴘ <b>ᴄʟᴏɴᴇ ʙᴏᴛ</b> ᴏʀ ꜱᴇɴᴅ <code>/clone &lt;token&gt;</code> ꜰʀᴏᴍ @ʙᴏᴛꜰᴀᴛʜᴇʀ (ᴜᴘ ᴛᴏ {config.MAX_USER_CLONES} ꜰʀᴇᴇ ʙᴏᴛꜱ).\n"
+        f"ᴀᴅᴅ ʏᴏᴜʀ ᴄʟᴏɴᴇᴅ ʙᴏᴛꜱ ᴛᴏ ᴛʜᴇ ꜱᴀᴍᴇ ᴄʜᴀɴɴᴇʟ ꜰᴏʀ ᴍᴜʟᴛɪᴘʟᴇ ᴏʀɢᴀɴɪᴄ ʀᴇᴀᴄᴛɪᴏɴꜱ.\n\n"
+        f"◉ <b>ᴄᴏᴍᴍᴀɴᴅꜱ</b>\n"
+        f"• <code>/clone</code> — ᴅᴇᴘʟᴏʏ ᴀ ɴᴇᴡ ᴡᴏʀᴋᴇʀ ʙᴏᴛ\n"
+        f"• <code>/mybots</code> — ᴠɪᴇᴡ &amp; ᴍᴀɴᴀɢᴇ ʏᴏᴜʀ ʙᴏᴛꜱ\n"
+        f"• <code>/pausebot</code> — ᴘᴀᴜꜱᴇ ᴏʀ ʀᴇꜱᴜᴍᴇ ᴀ ʙᴏᴛ\n"
+        f"• <code>/removebot</code> — ᴅᴇʟᴇᴛᴇ ᴀ ᴄʟᴏɴᴇᴅ ʙᴏᴛ\n\n"
+        f"ᴍᴀɪɴᴛᴀɪɴᴇᴅ ʙʏ @ᴘʀᴏᴀxʙɪ."
         f"</blockquote>"
     )
 
 
 def about_caption(bot_name: str, active_emojis: Optional[list[str]] = None) -> str:
+    safe_bot = esc(sc(bot_name))
     emojis_str = " ".join((active_emojis or config.DEFAULT_EMOJIS)[:10])
     return (
-        f"🦊 <b>{esc(sc(bot_name))}</b> ᴄʀᴀꜰᴛᴇᴅ ᴜꜱɪɴɢ <b>ᴘʏᴛʜᴏɴ &amp; ᴀɪᴏɢʀᴀᴍ 3.x</b> "
-        f"— ᴘᴏᴡᴇʀᴇᴅ ʙʏ <b>ᴍᴏɴɢᴏᴅʙ + ʀᴀᴍ ᴄᴀᴄʜᴇ</b>.\n\n"
-        f"ʜᴍᴘʜ... ɴ-ɴᴏᴛ ᴛʜᴀᴛ ɪ ᴄᴀʀᴇ ɪꜰ ʏᴏᴜ ʀᴇᴀᴅ ᴛʜɪꜱ ꜰᴀʀ.\n\n"
-        f"❍ <b>ᴠᴇʀꜱɪᴏɴ:</b> <code>v2.0.0</code>\n"
-        f"❍ <b>ᴜᴘᴅᴀᴛᴇ ᴄʜᴀɴɴᴇʟ:</b> <a href=\"{esc(config.MAIN_CHANNEL_URL)}\">ᴀxʙɪ ᴏꜰꜰɪᴄɪᴀʟ</a>\n"
-        f"❍ <b>ᴀᴄᴛɪᴠᴇ ʀᴇᴀᴄᴛɪᴏɴꜱ:</b> {emojis_str}\n\n"
-        f"<b>ʙᴏᴛ ᴄʀᴇᴅɪᴛꜱ</b>\n"
-        f"❍ <b>ᴅᴇᴠᴇʟᴏᴘᴇʀ:</b> <code>@proaxbi</code>"
+        f"<blockquote><b>⊃ ᴀʙᴏᴜᴛ {safe_bot}</b></blockquote>\n\n"
+        f"<blockquote expandable>"
+        f"◉ ᴀᴜᴛᴏᴍᴀᴛᴇᴅ ᴏʀɢᴀɴɪᴄ ʀᴇᴀᴄᴛɪᴏɴ &amp; ᴍᴜʟᴛɪ-ʙᴏᴛ ᴄʟᴏɴᴇ ᴇɴɢɪɴᴇ ꜰᴏʀ ᴛᴇʟᴇɢʀᴀᴍ ᴄʜᴀɴɴᴇʟꜱ ᴀɴᴅ ɢʀᴏᴜᴘꜱ.\n\n"
+        f"• <b>ᴠᴇʀꜱɪᴏɴ:</b> <code>v2.0.0</code>\n"
+        f"• <b>ꜱᴛᴀᴄᴋ:</b> ᴘʏᴛʜᴏɴ • ᴀɪᴏɢʀᴀᴍ 3 • ᴍᴏɴɢᴏᴅʙ\n"
+        f"• <b>ʀᴇᴀᴄᴛɪᴏɴꜱ:</b> {emojis_str}\n\n"
+        f"ᴍᴀɪɴᴛᴀɪɴᴇᴅ ʙʏ @ᴘʀᴏᴀxʙɪ."
+        f"</blockquote>"
     )
 
 
 def fsub_caption(first_name: str) -> str:
     return (
-        f"✦ <b>» ʜᴇʏ!!, ~ {esc(first_name)} 🕊🥀 "
-        f"~ʏᴏᴜ ɴᴇᴇᴅ ᴛᴏ ᴊᴏɪɴ ᴛʜᴇ ᴄʜᴀɴɴᴇʟs ᴛᴏ ᴜsᴇ ᴍᴇ... ❗️</b>"
+        f"<blockquote><b>⊃ ᴀᴄᴄᴇꜱꜱ ʀᴇǫᴜɪʀᴇᴅ</b></blockquote>\n\n"
+        f"<blockquote>"
+        f"◉ ʜᴇʏ <b>{esc(sc(first_name or 'USER'))}</b>, ᴊᴏɪɴ ᴛʜᴇ ᴄʜᴀɴɴᴇʟ(ꜱ) ʙᴇʟᴏᴡ ᴛᴏ ᴜɴʟᴏᴄᴋ ᴛʜɪꜱ ʙᴏᴛ.\n"
+        f"ᴀꜰᴛᴇʀ ᴊᴏɪɴɪɴɢ, ᴛᴀᴘ <b>↻ ɪ'ᴠᴇ ᴊᴏɪɴᴇᴅ</b>.\n\n"
+        f"ᴍᴀɪɴᴛᴀɪɴᴇᴅ ʙʏ @ᴘʀᴏᴀxʙɪ."
+        f"</blockquote>"
     )
 
 
@@ -280,41 +284,43 @@ def settings_caption(
     active_emojis: list[str],
 ) -> str:
     return (
-        f"✦ <b>» ᴀᴅᴍɪɴ ꜱᴇᴛᴛɪɴɢꜱ ᴘᴀɴᴇʟ ⚙️</b>\n\n"
-        f"<blockquote>"
-        f"❍ <b>ᴜꜱᴇʀꜱ:</b> <code>{stats.get('users', 0)}</code>\n"
-        f"❍ <b>ᴄʜᴀᴛꜱ:</b> <code>{stats.get('chats', 0)}</code>\n"
-        f"❍ <b>ᴄʟᴏɴᴇꜱ:</b> <code>{stats.get('active_clones', 0)}/{stats.get('total_clones', 0)}</code> ᴀᴄᴛɪᴠᴇ\n"
-        f"❍ <b>ꜰꜱᴜʙ ᴄʜᴀɴɴᴇʟꜱ:</b> <code>{stats.get('fsub_channels', 0)}</code>\n"
-        f"❍ <b>ɢʟᴏʙᴀʟ ᴘʜᴏᴛᴏꜱ:</b> <code>{photo_count}</code>\n"
-        f"❍ <b>ʀᴇᴀᴄᴛɪᴏɴꜱ ({len(active_emojis)}):</b> {' '.join(active_emojis)}"
+        f"<blockquote><b>⊃ ᴀᴅᴍɪɴ ꜱᴇᴛᴛɪɴɢꜱ</b></blockquote>\n\n"
+        f"<blockquote expandable>"
+        f"◉ <b>ᴜꜱᴇʀꜱ:</b> <code>{stats.get('users', 0)}</code>\n"
+        f"◉ <b>ᴄʜᴀᴛꜱ:</b> <code>{stats.get('chats', 0)}</code>\n"
+        f"◉ <b>ᴄʟᴏɴᴇꜱ:</b> <code>{stats.get('active_clones', 0)}/{stats.get('total_clones', 0)}</code> ᴀᴄᴛɪᴠᴇ\n"
+        f"◉ <b>ꜰꜱᴜʙ ᴄʜᴀɴɴᴇʟꜱ:</b> <code>{stats.get('fsub_channels', 0)}</code>\n"
+        f"◉ <b>ᴘʜᴏᴛᴏ ᴘᴏᴏʟ:</b> <code>{photo_count}</code>\n"
+        f"◉ <b>ʀᴇᴀᴄᴛɪᴏɴꜱ ({len(active_emojis)}):</b> {' '.join(active_emojis)}\n\n"
+        f"ᴍᴀɪɴᴛᴀɪɴᴇᴅ ʙʏ @ᴘʀᴏᴀxʙɪ."
         f"</blockquote>"
     )
 
 
 def photo_pool_caption(photo_count: int) -> str:
     return (
-        f"✦ <b>» ɢʟᴏʙᴀʟ ʀᴀɴᴅᴏᴍ ᴘʜᴏᴛᴏꜱ ᴘᴏᴏʟ 🖼</b>\n\n"
-        f"<blockquote>"
-        f"❍ <b>ᴛᴏᴛᴀʟ ꜱᴀᴠᴇᴅ ᴘʜᴏᴛᴏꜱ:</b> <code>{photo_count}</code>\n\n"
-        f"ᴇᴠᴇʀʏ ᴍᴇɴᴜ ᴀᴜᴛᴏᴍᴀᴛɪᴄᴀʟʟʏ ʀᴏᴛᴀᴛᴇꜱ ᴛʜʀᴏᴜɢʜ ᴛʜɪꜱ ᴘᴏᴏʟ ᴡɪᴛʜ <b>ᴢᴇʀᴏ ʀᴇᴘᴇᴀᴛꜱ</b> ᴜɴᴛɪʟ ᴀʟʟ ᴘʜᴏᴛᴏꜱ ᴀʀᴇ ꜱʜᴏᴡɴ."
+        f"<blockquote><b>⊃ ᴘʜᴏᴛᴏ ᴘᴏᴏʟ</b></blockquote>\n\n"
+        f"<blockquote expandable>"
+        f"◉ <b>ᴛᴏᴛᴀʟ ꜱᴀᴠᴇᴅ:</b> <code>{photo_count}</code>\n\n"
+        f"ᴛᴀᴘ <b>+ ᴀᴅᴅ ᴘʜᴏᴛᴏꜱ</b> ᴛᴏ ᴜᴘʟᴏᴀᴅ ɴᴇᴡ ʙᴀɴɴᴇʀꜱ. ᴍᴇɴᴜꜱ ʀᴏᴛᴀᴛᴇ ᴛʜʀᴏᴜɢʜ ᴛʜɪꜱ ᴘᴏᴏʟ ᴡɪᴛʜ ᴢᴇʀᴏ ʀᴇᴘᴇᴀᴛꜱ.\n\n"
+        f"ᴍᴀɪɴᴛᴀɪɴᴇᴅ ʙʏ @ᴘʀᴏᴀxʙɪ."
         f"</blockquote>"
     )
 
 
 def reaction_picker_caption(active_emojis: list[str]) -> str:
     return (
-        f"✦ <b>» ʀᴇᴀᴄᴛɪᴏɴ ᴇᴍᴏᴊɪ ᴘɪᴄᴋᴇʀ 🎭</b>\n\n"
-        f"<blockquote>"
-        f"❍ <b>ᴀᴄᴛɪᴠᴇ ({len(active_emojis)}):</b> {' '.join(active_emojis)}\n\n"
-        f"ᴛᴀᴘ ᴀɴʏ ᴇᴍᴏᴊɪ ʙᴇʟᴏᴡ ᴛᴏ ᴛᴏɢɢʟᴇ <b>✅ ᴏɴ / ❌ ᴏꜰꜰ</b>.\n"
-        f"ᴄʜᴀɴɢᴇꜱ ᴀᴘᴘʟʏ ɪɴꜱᴛᴀɴᴛʟʏ ᴛᴏ ᴛʜᴇ ᴍᴀɪɴ ʙᴏᴛ &amp; ᴀʟʟ ᴄʟᴏɴᴇꜱ."
+        f"<blockquote><b>⊃ ʀᴇᴀᴄᴛɪᴏɴ ᴇᴍᴏᴊɪꜱ</b></blockquote>\n\n"
+        f"<blockquote expandable>"
+        f"◉ <b>ᴀᴄᴛɪᴠᴇ ({len(active_emojis)}):</b> {' '.join(active_emojis)}\n\n"
+        f"ᴛᴀᴘ ᴀɴʏ ᴇᴍᴏᴊɪ ʙᴇʟᴏᴡ ᴛᴏ ᴛᴏɢɢʟᴇ ᴏɴ / ᴏꜰꜰ. ᴄʜᴀɴɢᴇꜱ ᴀᴘᴘʟʏ ɪɴꜱᴛᴀɴᴛʟʏ ᴛᴏ ᴛʜᴇ ᴍᴀɪɴ ʙᴏᴛ &amp; ᴀʟʟ ᴄʟᴏɴᴇꜱ.\n\n"
+        f"ᴍᴀɪɴᴛᴀɪɴᴇᴅ ʙʏ @ᴘʀᴏᴀxʙɪ."
         f"</blockquote>"
     )
 
 
 # =============================================================================
-# KEYBOARDS (SS-MATCHED GREEN / BLUE / RED + 2-COL DEFAULT FSUB)
+# KEYBOARDS (CLEAN MONOCHROME • NO CLOSE BUTTON ANYWHERE)
 # =============================================================================
 
 
@@ -326,43 +332,32 @@ def start_keyboard(
     rows: list[list[InlineKeyboardButton]] = [
         [
             make_btn(
-                "▸ ᴜᴘᴅᴀᴛᴇꜱ ᴀɴᴅ ꜱᴜᴘᴘᴏʀᴛ",
-                url=config.MAIN_CHANNEL_URL,
-                style="success",
-            ),
-        ],
-        [
-            make_btn(
                 "+ ᴀᴅᴅ ᴛᴏ ᴄʜᴀɴɴᴇʟ",
                 url=f"https://t.me/{bot_username}?startchannel=true&admin=post_messages+edit_messages",
                 style="success",
             ),
             make_btn(
-                "ᴀᴅᴅ ᴛᴏ ɢʀᴏᴜᴘ +",
+                "+ ᴀᴅᴅ ᴛᴏ ɢʀᴏᴜᴘ",
                 url=f"https://t.me/{bot_username}?startgroup=true",
                 style="success",
             ),
-        ],
-        [
-            make_btn("❍ ʜᴇʟᴘ", callback_data="nav:help", style="primary"),
-            make_btn("❍ ᴀʙᴏᴜᴛ", callback_data="nav:about", style="primary"),
         ],
     ]
 
     if not is_clone:
         rows.append([
-            make_btn("❍ ᴄʟᴏɴᴇ ʙᴏᴛ", callback_data="clone:start", style="primary"),
-            make_btn("❍ ᴍʏ ʙᴏᴛꜱ", callback_data="clone:list", style="primary"),
+            make_btn("▸ ᴄʟᴏɴᴇ ʙᴏᴛ", callback_data="clone:start", style="primary"),
+            make_btn("▸ ᴍʏ ʙᴏᴛꜱ", callback_data="clone:list", style="primary"),
         ])
+
+    rows.append([
+        make_btn("ℹ ᴀʙᴏᴜᴛ", callback_data="nav:about", style="primary"),
+        make_btn("? ʜᴇʟᴘ", callback_data="nav:help", style="primary"),
+    ])
 
     if is_admin_user and not is_clone:
         rows.append([
             make_btn("⚙ ꜱᴇᴛᴛɪɴɢꜱ", callback_data="admin:settings", style="danger"),
-            make_btn("✴ ᴄʟᴏꜱᴇ ᴍᴇɴᴜ ✨", callback_data="nav:close", style="danger"),
-        ])
-    else:
-        rows.append([
-            make_btn("✴ ᴄʟᴏꜱᴇ ᴍᴇɴᴜ ✨", callback_data="nav:close", style="danger"),
         ])
 
     return InlineKeyboardMarkup(inline_keyboard=rows)
@@ -372,12 +367,11 @@ def about_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         inline_keyboard=[
             [
-                make_btn("❍ ᴜᴘᴅᴀᴛᴇꜱ", url=config.MAIN_CHANNEL_URL, style="success"),
-                make_btn("❍ ꜱᴜᴘᴘᴏʀᴛ", url=config.MAIN_CHANNEL_URL, style="success"),
+                make_btn("▸ ᴜᴘᴅᴀᴛᴇꜱ", url=config.MAIN_CHANNEL_URL, style="success"),
             ],
             [
-                make_btn("◁ ʙᴀᴄᴋ", callback_data="nav:home", style="primary"),
-                make_btn("ᴄʟᴏꜱᴇ ✕", callback_data="nav:close", style="danger"),
+                make_btn("• ʙᴀᴄᴋ", callback_data="nav:home", style="primary"),
+                make_btn("• ʜᴏᴍᴇ", callback_data="nav:home", style="primary"),
             ],
         ]
     )
@@ -387,8 +381,8 @@ def back_keyboard(target: str = "nav:home") -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         inline_keyboard=[
             [
-                make_btn("◁ ʙᴀᴄᴋ", callback_data=target, style="primary"),
-                make_btn("ᴄʟᴏꜱᴇ ✕", callback_data="nav:close", style="danger"),
+                make_btn("• ʙᴀᴄᴋ", callback_data=target, style="primary"),
+                make_btn("• ʜᴏᴍᴇ", callback_data="nav:home", style="primary"),
             ]
         ]
     )
@@ -400,7 +394,7 @@ def fsub_keyboard(missing_channels: list[dict[str, Any]]) -> InlineKeyboardMarku
     row: list[InlineKeyboardButton] = []
     for idx, ch in enumerate(missing_channels, start=1):
         link = ch.get("invite_link") or config.MAIN_CHANNEL_URL
-        row.append(make_btn(f"✦ ᴊᴏɪɴ {idx}", url=link))
+        row.append(make_btn(f"▸ ᴊᴏɪɴ {idx}", url=link))
         if len(row) == 2:
             rows.append(row)
             row = []
@@ -417,15 +411,15 @@ def settings_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         inline_keyboard=[
             [
-                make_btn("🎭 ʀᴇᴀᴄᴛɪᴏɴ ᴇᴍᴏᴊɪꜱ", callback_data="admin:reactions", style="primary"),
-                make_btn("🖼 ᴘʜᴏᴛᴏꜱ ᴘᴏᴏʟ", callback_data="admin:photos", style="primary"),
+                make_btn("▸ ʀᴇᴀᴄᴛɪᴏɴ ᴇᴍᴏᴊɪꜱ", callback_data="admin:reactions", style="primary"),
+                make_btn("▸ ᴘʜᴏᴛᴏ ᴘᴏᴏʟ", callback_data="admin:photos", style="primary"),
             ],
             [
-                make_btn("📢 ꜰꜱᴜʙ ᴄʜᴀɴɴᴇʟꜱ", callback_data="admin:fsub", style="primary"),
+                make_btn("▸ ꜰꜱᴜʙ ᴄʜᴀɴɴᴇʟꜱ", callback_data="admin:fsub", style="primary"),
             ],
             [
-                make_btn("◁ ʙᴀᴄᴋ", callback_data="nav:home", style="primary"),
-                make_btn("ᴄʟᴏꜱᴇ ✕", callback_data="nav:close", style="danger"),
+                make_btn("• ʙᴀᴄᴋ", callback_data="nav:home", style="primary"),
+                make_btn("• ʜᴏᴍᴇ", callback_data="nav:home", style="primary"),
             ],
         ]
     )
@@ -436,10 +430,11 @@ def photo_pool_keyboard() -> InlineKeyboardMarkup:
         inline_keyboard=[
             [
                 make_btn("+ ᴀᴅᴅ ᴘʜᴏᴛᴏꜱ", callback_data="admin:photo_add", style="primary"),
-                make_btn("🗑 ᴄʟᴇᴀʀ ᴘᴏᴏʟ", callback_data="admin:photo_clear", style="danger"),
+                make_btn("• ᴄʟᴇᴀʀ ᴘᴏᴏʟ", callback_data="admin:photo_clear", style="danger"),
             ],
             [
-                make_btn("◁ ʙᴀᴄᴋ", callback_data="admin:settings", style="primary"),
+                make_btn("• ʙᴀᴄᴋ", callback_data="admin:settings", style="primary"),
+                make_btn("• ʜᴏᴍᴇ", callback_data="nav:home", style="primary"),
             ],
         ]
     )
@@ -452,7 +447,7 @@ def reaction_picker_keyboard(active_emojis: list[str]) -> InlineKeyboardMarkup:
 
     for idx, emoji in enumerate(ALL_AVAILABLE_EMOJIS):
         is_on = emoji in active_set
-        label = f"✅ {emoji}" if is_on else f"❌ {emoji}"
+        label = f"● {emoji}" if is_on else f"○ {emoji}"
         style = "success" if is_on else None
         row.append(make_btn(label, callback_data=f"admin:react_toggle:{idx}", style=style))
         if len(row) == 4:
@@ -463,7 +458,7 @@ def reaction_picker_keyboard(active_emojis: list[str]) -> InlineKeyboardMarkup:
 
     rows.append([
         make_btn("↻ ʀᴇꜱᴇᴛ ᴅᴇꜰᴀᴜʟᴛ", callback_data="admin:react_reset", style="danger"),
-        make_btn("◁ ʙᴀᴄᴋ", callback_data="admin:settings", style="primary"),
+        make_btn("• ʙᴀᴄᴋ", callback_data="admin:settings", style="primary"),
     ])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
@@ -473,11 +468,11 @@ def reaction_picker_keyboard(active_emojis: list[str]) -> InlineKeyboardMarkup:
 # =============================================================================
 
 USER_BOT_COMMANDS = [
-    BotCommand(command="start", description="check i am alive or dead!"),
+    BotCommand(command="start", description="open main menu"),
     BotCommand(command="clone", description="clone your own bot (Max 5)"),
-    BotCommand(command="mybots", description="see your all clone bots"),
-    BotCommand(command="pausebot", description="to pause your clone bot"),
-    BotCommand(command="removebot", description="delete your cloned bot"),
+    BotCommand(command="mybots", description="manage your cloned bots"),
+    BotCommand(command="pausebot", description="pause or resume a clone"),
+    BotCommand(command="removebot", description="delete a cloned bot"),
 ]
 
 ADMIN_BOT_COMMANDS = [
