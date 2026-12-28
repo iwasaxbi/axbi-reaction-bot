@@ -12,7 +12,7 @@ import config
 from clone_manager import clone_manager
 from database import db
 from plugins.fsub import get_missing_fsub, send_fsub_prompt
-from ui_helper import esc, make_btn, safe_edit_media
+from ui_helper import CREDITS_LINE, esc, make_btn, safe_edit_media
 
 logger = logging.getLogger(__name__)
 router = Router(name="clone")
@@ -23,21 +23,21 @@ class CloneState(StatesGroup):
 
 
 # =============================================================================
-# UI BUILDERS FOR CLONE MENUS (MINIMAL MONOCHROME • NO CLOSE BUTTONS)
+# UI BUILDERS FOR CLONE MENUS (FATE BLUE • NO GREEN • NO CLOSE • CLICKABLE @PROAXBI)
 # =============================================================================
 
 
 def _clone_prompt_caption(user_id: int, current_count: int) -> str:
     limit_txt = "ᴜɴʟɪᴍɪᴛᴇᴅ" if config.is_admin(user_id) else f"{current_count}/{config.MAX_USER_CLONES}"
     return (
-        f"<blockquote><b>⊃ ᴄʟᴏɴᴇ ʏᴏᴜʀ ʙᴏᴛ</b></blockquote>\n\n"
+        f"<blockquote><b>⊃ ᴄʟᴏɴᴇ ʏᴏᴜʀ ʙᴏᴛ</b></blockquote>\n"
         f"<blockquote expandable>"
         f"◉ <b>ꜱᴛᴇᴘ 1:</b> ᴏᴘᴇɴ <b>@BotFather</b> &amp; ꜱᴇɴᴅ <code>/newbot</code>.\n"
         f"◉ <b>ꜱᴛᴇᴘ 2:</b> ᴄᴏᴘʏ ᴛʜᴇ <b>ᴀᴘɪ ᴛᴏᴋᴇɴ</b>.\n"
         f"◉ <b>ꜱᴛᴇᴘ 3:</b> ᴘᴀꜱᴛᴇ ᴛʜᴇ ᴛᴏᴋᴇɴ ʜᴇʀᴇ (ᴏʀ ᴜꜱᴇ <code>/clone &lt;token&gt;</code>).\n\n"
         f"• <b>ʏᴏᴜʀ ꜱʟᴏᴛꜱ:</b> <code>{limit_txt}</code>\n"
         f"• ʏᴏᴜʀ ᴛᴏᴋᴇɴ ᴍᴇꜱꜱᴀɢᴇ ɪꜱ ᴀᴜᴛᴏ-ᴅᴇʟᴇᴛᴇᴅ ꜰᴏʀ ꜱᴇᴄᴜʀɪᴛʏ.\n\n"
-        f"ᴍᴀɪɴᴛᴀɪɴᴇᴅ ʙʏ @ᴘʀᴏᴀxʙɪ."
+        f"{CREDITS_LINE}"
         f"</blockquote>"
     )
 
@@ -60,16 +60,16 @@ def _mybots_view(
     limit_txt = "∞" if config.is_admin(user_id) else str(config.MAX_USER_CLONES)
     if not clones:
         caption = (
-            f"<blockquote><b>⊃ ᴍʏ ʙᴏᴛꜱ (0/{limit_txt})</b></blockquote>\n\n"
+            f"<blockquote><b>⊃ ᴍʏ ʙᴏᴛꜱ (0/{limit_txt})</b></blockquote>\n"
             f"<blockquote>"
             f"◉ ʏᴏᴜ ʜᴀᴠᴇ ɴᴏ ᴄʟᴏɴᴇᴅ ʙᴏᴛꜱ ʏᴇᴛ.\n"
             f"ᴛᴀᴘ <b>+ ᴄʟᴏɴᴇ ʙᴏᴛ</b> ʙᴇʟᴏᴡ ᴛᴏ ᴅᴇᴘʟᴏʏ ʏᴏᴜʀ ꜰɪʀꜱᴛ ᴡᴏʀᴋᴇʀ ʙᴏᴛ.\n\n"
-            f"ᴍᴀɪɴᴛᴀɪɴᴇᴅ ʙʏ @ᴘʀᴏᴀxʙɪ."
+            f"{CREDITS_LINE}"
             f"</blockquote>"
         )
         kb = InlineKeyboardMarkup(
             inline_keyboard=[
-                [make_btn("+ ᴄʟᴏɴᴇ ʙᴏᴛ", callback_data="clone:start", style="success")],
+                [make_btn("+ ᴄʟᴏɴᴇ ʙᴏᴛ", callback_data="clone:start", style="primary")],
                 [
                     make_btn("• ʙᴀᴄᴋ", callback_data="nav:home", style="primary"),
                     make_btn("• ʜᴏᴍᴇ", callback_data="nav:home", style="primary"),
@@ -88,22 +88,31 @@ def _mybots_view(
         status = "○ ᴘᴀᴜꜱᴇᴅ" if paused else ("● ᴀᴄᴛɪᴠᴇ" if running else "◌ ꜱᴛᴀʀᴛɪɴɢ")
         lines.append(f"◉ {idx}. <b>@{esc(uname)}</b> — {status}")
 
-        toggle_label = f"▸ ʀᴇꜱᴜᴍᴇ @{uname}" if paused else f"• ᴘᴀᴜꜱᴇ @{uname}"
+        if c.get("username"):
+            rows.append([
+                make_btn(
+                    f"+ ᴀᴅᴅ @{uname}",
+                    url=f"https://t.me/{uname}?startchannel=true&admin=post_messages+edit_messages",
+                    style="primary",
+                )
+            ])
+
+        toggle_label = "▸ ʀᴇꜱᴜᴍᴇ" if paused else "• ᴘᴀᴜꜱᴇ"
         rows.append([
             make_btn(toggle_label, callback_data=f"clone:toggle:{bid}", style="primary"),
             make_btn("• ʀᴇᴍᴏᴠᴇ", callback_data=f"clone:remove:{bid}", style="danger"),
         ])
 
     rows.append([
-        make_btn("+ ᴄʟᴏɴᴇ ʙᴏᴛ", callback_data="clone:start", style="success"),
+        make_btn("+ ᴄʟᴏɴᴇ ʙᴏᴛ", callback_data="clone:start", style="primary"),
         make_btn("• ʜᴏᴍᴇ", callback_data="nav:home", style="primary"),
     ])
 
     caption = (
-        f"<blockquote><b>⊃ ᴍʏ ʙᴏᴛꜱ ({len(clones)}/{limit_txt})</b></blockquote>\n\n"
+        f"<blockquote><b>⊃ ᴍʏ ʙᴏᴛꜱ ({len(clones)}/{limit_txt})</b></blockquote>\n"
         f"<blockquote expandable>"
         + "\n".join(lines)
-        + "\n\nᴍᴀɪɴᴛᴀɪɴᴇᴅ ʙʏ @ᴘʀᴏᴀxʙɪ."
+        + f"\n\n{CREDITS_LINE}"
         + "</blockquote>"
     )
     return caption, InlineKeyboardMarkup(inline_keyboard=rows)
@@ -129,12 +138,12 @@ async def _process_token(message: Message, token: str) -> None:
     if ok and info:
         uname = info.get("username") or "bot"
         text = (
-            f"<blockquote><b>⊃ ᴄʟᴏɴᴇ ᴅᴇᴘʟᴏʏᴇᴅ</b></blockquote>\n\n"
+            f"<blockquote><b>⊃ ᴄʟᴏɴᴇ ᴅᴇᴘʟᴏʏᴇᴅ</b></blockquote>\n"
             f"<blockquote>"
             f"◉ <b>ʙᴏᴛ:</b> @{esc(uname)}\n"
             f"◉ <b>ꜱᴛᴀᴛᴜꜱ:</b> ● ᴏɴʟɪɴᴇ &amp; ʀᴇᴀᴅʏ\n\n"
             f"ᴛᴀᴘ <b>+ ᴀᴅᴅ ᴛᴏ ᴄʜᴀɴɴᴇʟ</b> ʙᴇʟᴏᴡ ᴛᴏ ᴀᴅᴅ ʏᴏᴜʀ ɴᴇᴡ ʙᴏᴛ ᴀꜱ ᴀᴅᴍɪɴ.\n\n"
-            f"ᴍᴀɪɴᴛᴀɪɴᴇᴅ ʙʏ @ᴘʀᴏᴀxʙɪ."
+            f"{CREDITS_LINE}"
             f"</blockquote>"
         )
         kb = InlineKeyboardMarkup(
@@ -142,8 +151,8 @@ async def _process_token(message: Message, token: str) -> None:
                 [
                     make_btn(
                         "+ ᴀᴅᴅ ᴛᴏ ᴄʜᴀɴɴᴇʟ",
-                        url=f"https://t.me/{uname}?startchannel&admin=post_messages",
-                        style="success",
+                        url=f"https://t.me/{uname}?startchannel=true&admin=post_messages+edit_messages",
+                        style="primary",
                     )
                 ],
                 [
@@ -154,10 +163,10 @@ async def _process_token(message: Message, token: str) -> None:
         )
     else:
         text = (
-            f"<blockquote><b>⊃ ᴄʟᴏɴᴇ ꜰᴀɪʟᴇᴅ</b></blockquote>\n\n"
+            f"<blockquote><b>⊃ ᴄʟᴏɴᴇ ꜰᴀɪʟᴇᴅ</b></blockquote>\n"
             f"<blockquote>"
             f"◉ {esc(msg_text)}\n\n"
-            f"ᴍᴀɪɴᴛᴀɪɴᴇᴅ ʙʏ @ᴘʀᴏᴀxʙɪ."
+            f"{CREDITS_LINE}"
             f"</blockquote>"
         )
         kb = InlineKeyboardMarkup(

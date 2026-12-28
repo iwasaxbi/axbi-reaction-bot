@@ -13,6 +13,8 @@ from plugins.fsub import get_missing_fsub, send_fsub_prompt
 from ui_helper import (
     about_caption,
     about_keyboard,
+    add_bot_caption,
+    add_bot_keyboard,
     back_keyboard,
     help_caption,
     safe_delete_message,
@@ -57,7 +59,7 @@ async def _render_menu_in_place(
 
 
 # =============================================================================
-# /start & HOME / HELP / ABOUT / CLOSE NAVIGATION
+# /start & HOME / ADD BOT / HELP / ABOUT NAVIGATION
 # =============================================================================
 
 
@@ -124,6 +126,24 @@ async def cb_nav_home(callback: CallbackQuery, state: FSMContext, bot: Bot) -> N
         await _render_menu_in_place(callback.message, caption, kb)
     except Exception as e:
         logger.error("cb_nav_home failed: %s", e)
+
+
+@router.callback_query(F.data == "nav:addbot")
+async def cb_nav_addbot(callback: CallbackQuery, state: FSMContext, bot: Bot) -> None:
+    await callback.answer()  # 0ms instant ack
+    await state.clear()
+    if not callback.message:
+        return
+
+    try:
+        me = await bot.get_me()
+        await _render_menu_in_place(
+            callback.message,
+            add_bot_caption(me.first_name),
+            add_bot_keyboard(me.username or ""),
+        )
+    except Exception as e:
+        logger.error("cb_nav_addbot failed: %s", e)
 
 
 @router.callback_query(F.data == "nav:help")
