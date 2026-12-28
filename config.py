@@ -37,16 +37,25 @@ if OWNER_ID:
 
 # --- Auto-Reaction Settings ---
 DEFAULT_EMOJIS: list[str] = [
-    "🔥", "❤️", "😍", "⚡", "👍", "🎉",
-    "💯", "🤩", "👏", "🥰", "😁", "🤯",
+    "🔥", "❤️", "❤️‍🔥", "🥰", "🍾", "🤩", "💯",
+    "😈", "🤝", "👌", "👍", "🆒", "😁", "🌭",
 ]
-CHANNEL_DELAY_MIN: int = 5   # seconds
-CHANNEL_DELAY_MAX: int = 45  # seconds
+
+# Legacy fallback delay constants (kept for compatibility)
+CHANNEL_DELAY_MIN: int = 5    # seconds
+CHANNEL_DELAY_MAX: int = 45   # seconds
+
+# Coordinated Wave-Based Channel Reaction Timing
+WAVE1_MAX_BOTS: int = 2       # First 1–2 bots react in Wave 1
+WAVE1_DELAY_MIN: int = 120    # 2 minutes
+WAVE1_DELAY_MAX: int = 180    # 3 minutes
+WAVE2_DELAY_MIN: int = 540    # 9 minutes (remaining bots)
+WAVE2_DELAY_MAX: int = 720    # 12 minutes
 
 # --- Multi-Bot Clone Settings ---
 MAX_USER_CLONES: int = 5  # Public users; Owner & Admins have unlimited slots
 
-# --- Fallback Media (Used only if a category's RAM photo pool is empty) ---
+# --- Fallback Media (Used only if the RAM photo pool is empty) ---
 FALLBACK_PHOTO: str = os.getenv(
     "FALLBACK_PHOTO",
     "https://telegra.ph/file/9d38415241432844b4875.jpg",
