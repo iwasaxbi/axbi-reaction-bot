@@ -22,17 +22,28 @@ from ui_helper import esc, spawn_bg_task
 logger = logging.getLogger(__name__)
 router = Router(name="reactions")
 
-# In-memory wave slot tracker: (chat_id, message_id) -> assigned bot count
+# In-memory per-post trackers: keyed by (chat_id, message_id)
 _wave_slots: dict[tuple[int, int], int] = {}
+_emoji_bags: dict[tuple[int, int], list[str]] = {}
+_cleanup_scheduled: set[tuple[int, int]] = set()
 
 _PRIVATE_LINK_RE = re.compile(r"(?:https?://)?t\.me/c/(\d+)/(\d+)")
 _PUBLIC_LINK_RE = re.compile(r"(?:https?://)?t\.me/([A-Za-z0-9_]+)/(\d+)")
 
 
-async def _cleanup_wave_slot(key: tuple[int, int], ttl: int = 900) -> None:
-    """Auto-remove post slot counter from RAM after 15 minutes."""
+async def _cleanup_post_state(key: tuple[int, int], ttl: int = 900) -> None:
+    """Auto-remove post slot counter and emoji bag from RAM after 15 minutes."""
     await asyncio.sleep(ttl)
     _wave_slots.pop(key, None)
+    _emoji_bags.pop(key, None)
+    _cleanup_scheduled.discard(key)
+
+
+def _ensure_cleanup(key: tuple[int, int]) -> None:
+    """Schedule a single RAM cleanup task per (chat_id, message_id)."""
+    if key not in _cleanup_scheduled:
+        _cleanup_scheduled.add(key)
+        spawn_bg_task(_cleanup_post_state(key))
 
 
 def _next_wave_delay(chat_id: int, message_id: int) -> float:
@@ -44,13 +55,37 @@ def _next_wave_delay(chat_id: int, message_id: int) -> float:
     key = (chat_id, message_id)
     slot = _wave_slots.get(key, 0) + 1
     _wave_slots[key] = slot
-
-    if slot == 1:
-        spawn_bg_task(_cleanup_wave_slot(key))
+    _ensure_cleanup(key)
 
     if slot <= config.WAVE1_MAX_BOTS:
         return random.uniform(config.WAVE1_DELAY_MIN, config.WAVE1_DELAY_MAX)
     return random.uniform(config.WAVE2_DELAY_MIN, config.WAVE2_DELAY_MAX)
+
+
+def _next_unique_emoji(chat_id: int, message_id: int) -> str:
+    """
+    Pop a unique reaction emoji for (chat_id, message_id) from a per-post shuffle-bag.
+    Guarantees zero duplicate reactions per post until all active emojis are used.
+    Also respects live admin emoji ON/OFF toggles during wave delays.
+    """
+    # 0ms RAM read — deduplicated defensively
+    active_emojis = list(dict.fromkeys(db.get_reaction_emojis()))
+    active_set = set(active_emojis)
+
+    key = (chat_id, message_id)
+    bag = _emoji_bags.get(key)
+    if bag:
+        # Remove any emoji the admin turned OFF since the bag was created
+        bag = [e for e in bag if e in active_set]
+
+    if not bag:
+        bag = list(active_emojis)
+        random.shuffle(bag)
+
+    emoji = bag.pop()
+    _emoji_bags[key] = bag
+    _ensure_cleanup(key)
+    return emoji
 
 
 async def _react_to_message(
@@ -62,9 +97,7 @@ async def _react_to_message(
     if delay > 0:
         await asyncio.sleep(delay)
 
-    # 0ms RAM read — reflects live admin emoji toggles across main bot + all clones
-    emojis = db.get_reaction_emojis()
-    emoji = random.choice(emojis)
+    emoji = _next_unique_emoji(chat_id, message_id)
 
     try:
         await bot.set_message_reaction(
@@ -113,8 +146,8 @@ def _parse_post_link(link: str) -> tuple[Optional[int | str], Optional[int]]:
 async def cmd_react_old_post(message: Message, bot: Bot) -> None:
     """
     Usage:
-      /react <post_link>            -> Instant reactions from all bots (0s delay)
-      /react <post_link> <end_id>   -> Instant reactions on a range (max 30 posts)
+      /react <post_link>            -> Instant unique reactions from all bots (0s delay)
+      /react <post_link> <end_id>   -> Instant unique reactions on a range (max 30 posts)
       /react <post_link> wave       -> Optional wave delay (2–3m -> 9–12m)
     """
     if not message.from_user or clone_manager.is_clone(bot.id):
@@ -217,7 +250,7 @@ async def cmd_react_old_post(message: Message, bot: Bot) -> None:
 
 @router.channel_post()
 async def on_channel_post(message: Message, bot: Bot) -> None:
-    """Auto-react to channel posts using coordinated 2-wave timing."""
+    """Auto-react to channel posts using coordinated 2-wave timing and unique emojis."""
     db.track_chat(
         chat_id=message.chat.id,
         chat_type=ChatType.CHANNEL,
@@ -229,7 +262,7 @@ async def on_channel_post(message: Message, bot: Bot) -> None:
 
 @router.message(F.chat.type.in_({ChatType.GROUP, ChatType.SUPERGROUP}))
 async def on_group_message(message: Message, bot: Bot) -> None:
-    """Auto-react instantly to group and supergroup messages."""
+    """Auto-react instantly to group and supergroup messages with unique emojis."""
     if message.new_chat_members or message.left_chat_member or message.pinned_message:
         return
 
