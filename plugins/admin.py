@@ -90,8 +90,65 @@ def _batch_upload_kb(count: int) -> InlineKeyboardMarkup:
 
 
 # =============================================================================
-# COMMANDS: /stats, /broadcast
+# COMMANDS: /addbots, /stats, /broadcast
 # =============================================================================
+
+
+@router.message(Command("addbots"), F.chat.type == ChatType.PRIVATE)
+async def cmd_addbots(message: Message, bot: Bot) -> None:
+    """Quick-Add Panel: direct channel-admin deep-link buttons for Main Bot + all active Workers."""
+    if not message.from_user or clone_manager.is_clone(bot.id):
+        return
+    if not config.is_admin(message.from_user.id):
+        return
+
+    me = await bot.get_me()
+    clones = await db.get_all_clones()
+    active_clones = [
+        c for c in clones
+        if not c.get("paused") and c.get("username")
+    ]
+
+    rows: list[list[InlineKeyboardButton]] = []
+
+    if me.username:
+        rows.append([
+            InlineKeyboardButton(
+                text=f"⭐ ᴍᴀɪɴ: @{me.username}",
+                url=f"https://t.me/{me.username}?startchannel&admin=post_messages",
+            )
+        ])
+
+    worker_row: list[InlineKeyboardButton] = []
+    for idx, c in enumerate(active_clones, start=1):
+        uname = c["username"]
+        dot = "🟢" if clone_manager.is_running(c["_id"]) else "🟡"
+        worker_row.append(
+            InlineKeyboardButton(
+                text=f"{dot} #{idx} @{uname}",
+                url=f"https://t.me/{uname}?startchannel&admin=post_messages",
+            )
+        )
+        if len(worker_row) == 2:
+            rows.append(worker_row)
+            worker_row = []
+
+    if worker_row:
+        rows.append(worker_row)
+
+    total_bots = (1 if me.username else 0) + len(active_clones)
+    caption = (
+        f"✦ <b>» ǫᴜɪᴄᴋ-ᴀᴅᴅ ʙᴏᴛꜱ ᴛᴏ ᴄʜᴀɴɴᴇʟ ⚡</b>\n\n"
+        f"<blockquote>"
+        f"❍ <b>ᴛᴏᴛᴀʟ ʀᴇᴀᴅʏ:</b> <code>{total_bots}</code> (ᴍᴀɪɴ + {len(active_clones)} ᴡᴏʀᴋᴇʀꜱ)\n"
+        f"❍ ᴛᴀᴘ ᴇᴀᴄʜ ʙᴜᴛᴛᴏɴ ʙᴇʟᴏᴡ → ꜱᴇʟᴇᴄᴛ ʏᴏᴜʀ ᴄʜᴀɴɴᴇʟ → <b>ᴀᴅᴅ ᴀꜱ ᴀᴅᴍɪɴ</b>."
+        f"</blockquote>"
+    )
+    await message.answer(
+        caption,
+        parse_mode="HTML",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=rows) if rows else None,
+    )
 
 
 @router.message(Command("stats"), F.chat.type == ChatType.PRIVATE)
