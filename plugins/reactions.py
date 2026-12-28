@@ -1,6 +1,8 @@
 import asyncio
 import logging
 import random
+import re
+from typing import Optional
 
 from aiogram import Bot, F, Router
 from aiogram.enums import ChatType
@@ -9,14 +11,46 @@ from aiogram.exceptions import (
     TelegramForbiddenError,
     TelegramRetryAfter,
 )
+from aiogram.filters import Command
 from aiogram.types import Message, ReactionTypeEmoji
 
 import config
+from clone_manager import clone_manager
 from database import db
-from ui_helper import spawn_bg_task
+from ui_helper import esc, spawn_bg_task
 
 logger = logging.getLogger(__name__)
 router = Router(name="reactions")
+
+# In-memory wave slot tracker: (chat_id, message_id) -> assigned bot count
+_wave_slots: dict[tuple[int, int], int] = {}
+
+_PRIVATE_LINK_RE = re.compile(r"(?:https?://)?t\.me/c/(\d+)/(\d+)")
+_PUBLIC_LINK_RE = re.compile(r"(?:https?://)?t\.me/([A-Za-z0-9_]+)/(\d+)")
+
+
+async def _cleanup_wave_slot(key: tuple[int, int], ttl: int = 900) -> None:
+    """Auto-remove post slot counter from RAM after 15 minutes."""
+    await asyncio.sleep(ttl)
+    _wave_slots.pop(key, None)
+
+
+def _next_wave_delay(chat_id: int, message_id: int) -> float:
+    """
+    Assign a wave slot for (chat_id, message_id):
+      - Wave 1 (first 1–2 bots): 2–3 minutes (120–180s)
+      - Wave 2 (remaining bots): ~9–12 minutes (540–720s)
+    """
+    key = (chat_id, message_id)
+    slot = _wave_slots.get(key, 0) + 1
+    _wave_slots[key] = slot
+
+    if slot == 1:
+        spawn_bg_task(_cleanup_wave_slot(key))
+
+    if slot <= config.WAVE1_MAX_BOTS:
+        return random.uniform(config.WAVE1_DELAY_MIN, config.WAVE1_DELAY_MAX)
+    return random.uniform(config.WAVE2_DELAY_MIN, config.WAVE2_DELAY_MAX)
 
 
 async def _react_to_message(
@@ -24,7 +58,7 @@ async def _react_to_message(
     chat_id: int,
     message_id: int,
     delay: float = 0.0,
-) -> None:
+) -> bool:
     if delay > 0:
         await asyncio.sleep(delay)
 
@@ -38,6 +72,7 @@ async def _react_to_message(
             message_id=message_id,
             reaction=[ReactionTypeEmoji(emoji=emoji)],
         )
+        return True
     except TelegramRetryAfter as e:
         await asyncio.sleep(max(1, int(e.retry_after)) + 1)
         try:
@@ -46,24 +81,148 @@ async def _react_to_message(
                 message_id=message_id,
                 reaction=[ReactionTypeEmoji(emoji=emoji)],
             )
+            return True
         except Exception:
-            pass
+            return False
     except (TelegramBadRequest, TelegramForbiddenError):
-        # Chat doesn't allow this emoji, reactions disabled, or bot lacks permission
-        pass
+        return False
     except Exception as e:
         logger.debug("set_message_reaction failed (%s/%s): %s", chat_id, message_id, e)
+        return False
+
+
+def _parse_post_link(link: str) -> tuple[Optional[int | str], Optional[int]]:
+    """Parse a public or private Telegram post link into (chat_ref, message_id)."""
+    m = _PRIVATE_LINK_RE.search(link)
+    if m:
+        return int(f"-100{m.group(1)}"), int(m.group(2))
+
+    m = _PUBLIC_LINK_RE.search(link)
+    if m:
+        return f"@{m.group(1)}", int(m.group(2))
+
+    return None, None
+
+
+# =============================================================================
+# /react COMMAND — REACT TO EXISTING / HISTORICAL CHANNEL POSTS
+# =============================================================================
+
+
+@router.message(Command("react"), F.chat.type == ChatType.PRIVATE)
+async def cmd_react_old_post(message: Message, bot: Bot) -> None:
+    """
+    Usage:
+      /react <post_link>            -> Wave-based reactions on 1 old post
+      /react <post_link> now        -> Instant staggered reactions (2–8s)
+      /react <post_link> <end_id>   -> Range of old posts (max 30 posts)
+    """
+    if not message.from_user or clone_manager.is_clone(bot.id):
+        return
+    if not config.is_admin(message.from_user.id):
+        return
+
+    parts = (message.text or "").split()
+    if len(parts) < 2:
+        await message.answer(
+            "✦ <b>» ʀᴇᴀᴄᴛ ᴛᴏ ᴇxɪꜱᴛɪɴɢ ᴘᴏꜱᴛꜱ ⚡</b>\n\n"
+            "<blockquote>"
+            "<b>ꜱɪɴɢʟᴇ ᴘᴏꜱᴛ (ᴡᴀᴠᴇ ᴅᴇʟᴀʏ):</b>\n"
+            "<code>/react https://t.me/channel/125</code>\n\n"
+            "<b>ꜱɪɴɢʟᴇ ᴘᴏꜱᴛ (ɪɴꜱᴛᴀɴᴛ):</b>\n"
+            "<code>/react https://t.me/channel/125 now</code>\n\n"
+            "<b>ᴍᴜʟᴛɪᴘʟᴇ ᴘᴏꜱᴛꜱ (ʀᴀɴɢᴇ, ᴍᴀx 30):</b>\n"
+            "<code>/react https://t.me/channel/110 125</code>"
+            "</blockquote>",
+            parse_mode="HTML",
+        )
+        return
+
+    chat_ref, start_id = _parse_post_link(parts[1])
+    if chat_ref is None or start_id is None:
+        await message.answer(
+            "✦ <b>» ɪɴᴠᴀʟɪᴅ ᴘᴏꜱᴛ ʟɪɴᴋ ❗️</b>\n\n"
+            "<blockquote>ᴜꜱᴇ ᴀ ᴠᴀʟɪᴅ <code>t.me/channel/123</code> ᴏʀ <code>t.me/c/.../123</code> ʟɪɴᴋ.</blockquote>",
+            parse_mode="HTML",
+        )
+        return
+
+    instant_mode = False
+    end_id = start_id
+
+    if len(parts) >= 3:
+        arg2 = parts[2].strip().lower()
+        if arg2 == "now":
+            instant_mode = True
+        elif arg2.isdigit():
+            end_id = int(arg2)
+            if end_id < start_id:
+                start_id, end_id = end_id, start_id
+            if (end_id - start_id + 1) > 30:
+                await message.answer(
+                    "✦ <b>» ʀᴀɴɢᴇ ᴛᴏᴏ ʟᴀʀɢᴇ ❗️</b>\n\n"
+                    "<blockquote>ᴍᴀxɪᴍᴜᴍ <b>30 ᴘᴏꜱᴛꜱ</b> ᴀᴛ ᴀ ᴛɪᴍᴇ ᴛᴏ ᴀᴠᴏɪᴅ ꜰʟᴏᴏᴅᴡᴀɪᴛ.</blockquote>",
+                    parse_mode="HTML",
+                )
+                return
+
+    if len(parts) >= 4 and parts[3].strip().lower() == "now":
+        instant_mode = True
+
+    # Resolve public @username to numeric chat_id
+    try:
+        chat = await bot.get_chat(chat_ref)
+        chat_id = chat.id
+        chat_title = chat.title or str(chat_id)
+    except Exception as e:
+        await message.answer(
+            f"✦ <b>» ᴄᴀɴɴᴏᴛ ᴀᴄᴄᴇꜱꜱ ᴄʜᴀɴɴᴇʟ ❗️</b>\n\n"
+            f"<blockquote>ᴍᴀᴋᴇ ꜱᴜʀᴇ ᴛʜᴇ ᴍᴀɪɴ ʙᴏᴛ ɪꜱ ᴀɴ ᴀᴅᴍɪɴ ᴛʜᴇʀᴇ.\n<code>{esc(e)}</code></blockquote>",
+            parse_mode="HTML",
+        )
+        return
+
+    # Collect Main Bot + all currently running Worker Clones
+    all_bots: list[Bot] = [bot, *clone_manager._bots.values()]
+    random.shuffle(all_bots)
+
+    post_ids = list(range(start_id, end_id + 1))
+    for mid in post_ids:
+        for idx, b in enumerate(all_bots, start=1):
+            if instant_mode:
+                delay = random.uniform(1.0, 6.0) + (idx * 0.6)
+            else:
+                delay = _next_wave_delay(chat_id, mid)
+            spawn_bg_task(_react_to_message(b, chat_id, mid, delay=delay))
+
+    mode_text = "ɪɴꜱᴛᴀɴᴛ (1–10ꜱ)" if instant_mode else "ᴡᴀᴠᴇ (2–3ᴍ → 9–12ᴍ)"
+    await message.answer(
+        f"✦ <b>» ʀᴇᴀᴄᴛɪᴏɴꜱ ꜱᴄʜᴇᴅᴜʟᴇᴅ ✅</b>\n\n"
+        f"<blockquote>"
+        f"❍ <b>ᴄʜᴀɴɴᴇʟ:</b> {esc(chat_title)}\n"
+        f"❍ <b>ᴘᴏꜱᴛꜱ:</b> <code>{start_id}</code>"
+        f"{f' → <code>{end_id}</code> ({len(post_ids)} ᴘᴏꜱᴛꜱ)' if len(post_ids) > 1 else ''}\n"
+        f"❍ <b>ʙᴏᴛꜱ:</b> <code>{len(all_bots)}</code> (ᴍᴀɪɴ + {len(all_bots) - 1} ᴡᴏʀᴋᴇʀꜱ)\n"
+        f"❍ <b>ᴍᴏᴅᴇ:</b> {mode_text}"
+        f"</blockquote>",
+        parse_mode="HTML",
+    )
+
+
+# =============================================================================
+# AUTO-REACT HANDLERS (CHANNEL POSTS, GROUPS, PRIVATE CHAT)
+# =============================================================================
 
 
 @router.channel_post()
 async def on_channel_post(message: Message, bot: Bot) -> None:
-    """Auto-react to channel posts with a natural 5–45s random delay."""
+    """Auto-react to channel posts using coordinated 2-wave timing."""
     db.track_chat(
         chat_id=message.chat.id,
         chat_type=ChatType.CHANNEL,
         title=message.chat.title or "",
     )
-    delay = random.uniform(config.CHANNEL_DELAY_MIN, config.CHANNEL_DELAY_MAX)
+    delay = _next_wave_delay(message.chat.id, message.message_id)
     spawn_bg_task(_react_to_message(bot, message.chat.id, message.message_id, delay=delay))
 
 
