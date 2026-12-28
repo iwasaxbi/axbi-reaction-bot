@@ -482,6 +482,7 @@ USER_BOT_COMMANDS = [
 
 ADMIN_BOT_COMMANDS = [
     *USER_BOT_COMMANDS,
+    BotCommand(command="react", description="react to existing channel posts"),
     BotCommand(command="stats", description="view bot statistics"),
     BotCommand(command="broadcast", description="reply to broadcast to all users"),
 ]
